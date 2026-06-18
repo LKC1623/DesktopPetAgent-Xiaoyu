@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication
 from ai.memory_manager import MemoryManager
 from app.desktop_pet import DesktopPetWindow
 from app.main_window import MainWindow
-from config import IDLE_IMAGE_PATH
+from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
 
 
 class AppController:
@@ -18,6 +18,7 @@ class AppController:
         application: QApplication,
         memory_manager: MemoryManager,
         image_path: str | Path = IDLE_IMAGE_PATH,
+        manifest_path: str | Path = PET_MANIFEST_PATH,
     ) -> None:
         self.application = application
         self.memory_manager = memory_manager
@@ -27,7 +28,11 @@ class AppController:
             self.memory_manager,
             initial_profile=profile,
         )
-        self.desktop_pet_window = DesktopPetWindow(profile, image_path)
+        self.desktop_pet_window = DesktopPetWindow(
+            profile,
+            image_path,
+            manifest_path,
+        )
 
         self.main_window.profile_updated.connect(
             self.desktop_pet_window.refresh_profile

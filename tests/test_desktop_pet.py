@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QImage, QMouseEvent
+from PySide6.QtGui import QEnterEvent, QImage, QMouseEvent
 
 from ai.memory_manager import DEFAULT_PROFILE
 from app.desktop_pet import DesktopPetWindow
@@ -166,6 +166,38 @@ def test_profile_refresh_updates_tooltip_and_menu_title(qapp, tmp_path):
     assert window.image_label.toolTip() == "桌宠名：小雨"
     assert menu.actions()[0].text() == "桌宠：小雨"
     assert not menu.actions()[0].isEnabled()
+    assert window.name_badge.name_label.text() == "小雨"
+    assert window.action_bubble.greeting_label.text() == "你好，我是“小雨”"
+    assert window.action_bubble.relationship_label.text() == DEFAULT_PROFILE[
+        "relationship"
+    ]
+
+
+def test_profile_refresh_updates_bubble_relationship(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+
+    window.refresh_profile(
+        {
+            **DEFAULT_PROFILE,
+            "pet_name": "小雨",
+            "relationship": "一起学习的桌面伙伴",
+        }
+    )
+
+    assert window.action_bubble.greeting_label.text() == "你好，我是“小雨”"
+    assert window.action_bubble.relationship_label.text() == "一起学习的桌面伙伴"
+
+
+def test_hover_shows_and_leave_hides_name_badge(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+    enter = QEnterEvent(QPointF(1, 1), QPointF(1, 1), QPointF(1, 1))
+
+    window.enterEvent(enter)
+    assert window.name_badge.isVisible()
+
+    window.leaveEvent(QEvent(QEvent.Type.Leave))
+    assert not window.name_badge.isVisible()
 
 
 def test_left_mouse_events_move_window(qapp, tmp_path):
@@ -201,3 +233,85 @@ def test_left_mouse_events_move_window(qapp, tmp_path):
     window.mouseReleaseEvent(release)
 
     assert window.pos() == QPoint(140, 150)
+    assert not window.action_bubble.isVisible()
+
+
+def test_light_tap_plays_wave_and_toggles_action_bubble(qapp, tmp_path):
+    manifest_path = create_test_manifest(tmp_path / "pet")
+    window = DesktopPetWindow(
+        DEFAULT_PROFILE,
+        tmp_path / "missing.png",
+        manifest_path,
+        blink_interval_provider=lambda: 999_999,
+    )
+    window.show()
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        QPointF(10, 10),
+        QPointF(110, 110),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    release = QMouseEvent(
+        QEvent.Type.MouseButtonRelease,
+        QPointF(13, 12),
+        QPointF(113, 112),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+
+    window.mousePressEvent(press)
+    window.mouseReleaseEvent(release)
+
+    assert window.animation_player.current_animation == "wave"
+    assert window.action_bubble.isVisible()
+
+    window.mousePressEvent(press)
+    window.mouseReleaseEvent(release)
+    assert not window.action_bubble.isVisible()
+    window.animation_player.stop()
+
+
+def test_light_tap_toggles_bubble_when_using_fallback(qapp, tmp_path):
+    window = DesktopPetWindow(
+        DEFAULT_PROFILE,
+        tmp_path / "missing.png",
+        tmp_path / "missing-manifest.json",
+    )
+    window.show()
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        QPointF(10, 10),
+        QPointF(110, 110),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    release = QMouseEvent(
+        QEvent.Type.MouseButtonRelease,
+        QPointF(10, 10),
+        QPointF(110, 110),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+
+    window.mousePressEvent(press)
+    window.mouseReleaseEvent(release)
+
+    assert not window.animation_player.is_available
+    assert window.action_bubble.isVisible()
+
+
+def test_action_bubble_buttons_forward_window_requests(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    emitted = []
+    window.open_settings_requested.connect(lambda: emitted.append("settings"))
+    window.show_main_window_requested.connect(lambda: emitted.append("show"))
+
+    window.action_bubble.settings_button.click()
+    window.action_bubble.show_main_button.click()
+
+    assert emitted == ["settings", "show"]

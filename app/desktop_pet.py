@@ -3,11 +3,19 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QContextMenuEvent, QMouseEvent, QPixmap
+from PySide6.QtCore import QEvent, QPoint, Qt, Signal
+from PySide6.QtGui import (
+    QContextMenuEvent,
+    QEnterEvent,
+    QGuiApplication,
+    QMouseEvent,
+    QPixmap,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import QLabel, QMenu, QVBoxLayout, QWidget
 
 from app.pet_animation import PetAnimationPlayer
+from app.pet_widgets import PetActionBubble, PetNameBadge
 from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
 
 
@@ -21,6 +29,7 @@ class DesktopPetWindow(QWidget):
 
     MAX_IMAGE_HEIGHT = 180
     PLACEHOLDER_SIZE = 180
+    DRAG_THRESHOLD = 6
 
     def __init__(
         self,
@@ -33,7 +42,9 @@ class DesktopPetWindow(QWidget):
         super().__init__(parent)
         self._profile = dict(profile)
         self._image_path = Path(image_path)
-        self._drag_offset: QPoint | None = None
+        self._press_global_position: QPoint | None = None
+        self._window_position_at_press: QPoint | None = None
+        self._dragging = False
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -52,6 +63,16 @@ class DesktopPetWindow(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.image_label)
+
+        self.name_badge = PetNameBadge(profile, self)
+        self.name_badge.hide()
+        self.action_bubble = PetActionBubble(profile, self)
+        self.action_bubble.settings_requested.connect(
+            self.open_settings_requested.emit
+        )
+        self.action_bubble.show_main_requested.connect(
+            self.show_main_window_requested.emit
+        )
 
         self.animation_player = PetAnimationPlayer(
             manifest_path,
@@ -83,6 +104,7 @@ class DesktopPetWindow(QWidget):
         self.image_label.setPixmap(pixmap)
         self.image_label.setFixedSize(pixmap.size())
         self.setFixedSize(pixmap.size())
+        self._position_name_badge()
 
     def _show_placeholder(self) -> None:
         self.image_label.clear()
@@ -96,6 +118,7 @@ class DesktopPetWindow(QWidget):
         )
         self.image_label.setFixedSize(self.PLACEHOLDER_SIZE, self.PLACEHOLDER_SIZE)
         self.setFixedSize(self.PLACEHOLDER_SIZE, self.PLACEHOLDER_SIZE)
+        self._position_name_badge()
 
     def refresh_profile(self, profile: Mapping[str, Any]) -> None:
         self._profile = dict(profile)
@@ -103,6 +126,17 @@ class DesktopPetWindow(QWidget):
         tooltip = f"桌宠名：{pet_name}"
         self.setToolTip(tooltip)
         self.image_label.setToolTip(tooltip)
+        self.name_badge.update_profile(self._profile)
+        self.action_bubble.update_profile(self._profile)
+        self._position_name_badge()
+
+    def _position_name_badge(self) -> None:
+        if not hasattr(self, "name_badge"):
+            return
+        self.name_badge.adjustSize()
+        x = max(0, (self.width() - self.name_badge.width()) // 2)
+        y = max(0, self.height() - self.name_badge.height() - 8)
+        self.name_badge.move(x, y)
 
     def create_context_menu(self) -> QMenu:
         menu = QMenu(self)
@@ -136,26 +170,62 @@ class DesktopPetWindow(QWidget):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_offset = (
-                event.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            )
+            self._press_global_position = event.globalPosition().toPoint()
+            self._window_position_at_press = self.pos()
+            self._dragging = False
             event.accept()
             return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if (
-            self._drag_offset is not None
+            self._press_global_position is not None
+            and self._window_position_at_press is not None
             and event.buttons() & Qt.MouseButton.LeftButton
         ):
-            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            delta = event.globalPosition().toPoint() - self._press_global_position
+            if delta.x() ** 2 + delta.y() ** 2 > self.DRAG_THRESHOLD**2:
+                self._dragging = True
+            if self._dragging:
+                self.action_bubble.hide()
+                self.move(self._window_position_at_press + delta)
             event.accept()
             return
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_offset = None
+            if self._press_global_position is not None and not self._dragging:
+                self._handle_light_tap()
+            self._press_global_position = None
+            self._window_position_at_press = None
+            self._dragging = False
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def _handle_light_tap(self) -> None:
+        if self.animation_player.is_available:
+            self.animation_player.play("wave")
+        if self.action_bubble.isVisible():
+            self.action_bubble.hide()
+            return
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is not None:
+            self.action_bubble.show_near(
+                self.frameGeometry(),
+                screen.availableGeometry(),
+            )
+
+    def enterEvent(self, event: QEnterEvent) -> None:
+        self.name_badge.show()
+        self.name_badge.raise_()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        self.name_badge.hide()
+        super().leaveEvent(event)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._position_name_badge()
