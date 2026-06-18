@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QVBoxLayout, QWidget
 
 from ai.memory_manager import MemoryManager
@@ -12,10 +12,20 @@ from app.settings_window import SettingsWindow
 class MainWindow(QMainWindow):
     """Display the active pet profile and open the settings dialog."""
 
-    def __init__(self, memory_manager: MemoryManager) -> None:
+    profile_updated = Signal(dict)
+
+    def __init__(
+        self,
+        memory_manager: MemoryManager,
+        initial_profile: Mapping[str, Any] | None = None,
+    ) -> None:
         super().__init__()
         self._memory_manager = memory_manager
-        self._profile = self._memory_manager.load_profile()
+        self._profile = (
+            dict(initial_profile)
+            if initial_profile is not None
+            else self._memory_manager.load_profile()
+        )
 
         self.greeting_label = QLabel()
         self.greeting_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -44,7 +54,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"DesktopPetAgent - {pet_name}")
         self.greeting_label.setText(f"你好，我是“{pet_name}”")
 
+    def _on_profile_saved(self, profile: Mapping[str, Any]) -> None:
+        self.refresh_profile(profile)
+        self.profile_updated.emit(dict(profile))
+
     def open_settings(self) -> None:
         dialog = SettingsWindow(self._memory_manager, self._profile, self)
-        dialog.profile_saved.connect(self.refresh_profile)
+        dialog.profile_saved.connect(self._on_profile_saved)
         dialog.exec()

@@ -14,3 +14,28 @@ def test_main_window_loads_profile_and_refreshes(qapp, tmp_path):
 
     assert window.windowTitle() == "DesktopPetAgent - 小航"
     assert window.greeting_label.text() == "你好，我是“小航”"
+
+
+def test_saved_profile_refreshes_window_and_emits_signal(qapp, tmp_path):
+    manager = MemoryManager(tmp_path / "profile.json")
+    window = MainWindow(manager)
+    emitted = []
+    window.profile_updated.connect(emitted.append)
+    saved = manager.save_profile({"pet_name": "小雨"})
+
+    window._on_profile_saved(saved)
+
+    assert window.windowTitle() == "DesktopPetAgent - 小雨"
+    assert window.greeting_label.text() == "你好，我是“小雨”"
+    assert emitted == [saved]
+
+
+def test_main_window_accepts_initial_profile_without_reading_disk(qapp, tmp_path):
+    manager = MemoryManager(tmp_path / "profile.json")
+    initial_profile = manager.save_profile({"pet_name": "小雨"})
+    manager.profile_path.unlink()
+
+    window = MainWindow(manager, initial_profile=initial_profile)
+
+    assert window.windowTitle() == "DesktopPetAgent - 小雨"
+    assert not manager.profile_path.exists()
