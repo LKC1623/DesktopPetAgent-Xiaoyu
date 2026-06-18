@@ -4,12 +4,37 @@ import main
 from ai.memory_manager import MemoryManager
 
 
-def test_main_starts_window_and_exits_cleanly(qapp, monkeypatch, tmp_path):
+def test_main_starts_controller_and_exits_cleanly(qapp, monkeypatch, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
+    controllers = []
+    visibility = []
+    real_controller = main.AppController
+
+    def create_controller(application, memory_manager):
+        controller = real_controller(
+            application,
+            memory_manager,
+            image_path=tmp_path / "missing.png",
+        )
+        controllers.append(controller)
+        return controller
+
+    def observe_visibility_and_quit():
+        controller = controllers[0]
+        visibility.append(
+            (
+                controller.desktop_pet_window.isVisible(),
+                controller.main_window.isVisible(),
+            )
+        )
+        qapp.quit()
+
     monkeypatch.setattr(main, "MemoryManager", lambda: manager)
-    QTimer.singleShot(0, qapp.quit)
+    monkeypatch.setattr(main, "AppController", create_controller)
+    QTimer.singleShot(0, observe_visibility_and_quit)
 
     exit_code = main.main()
 
     assert exit_code == 0
-    assert manager.profile_path.exists()
+    assert len(controllers) == 1
+    assert visibility == [(True, False)]
