@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QContextMenuEvent, QMouseEvent, QPixmap
 from PySide6.QtWidgets import QLabel, QMenu, QVBoxLayout, QWidget
 
-from config import IDLE_IMAGE_PATH
+from app.pet_animation import PetAnimationPlayer
+from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
 
 
 class DesktopPetWindow(QWidget):
@@ -18,14 +19,15 @@ class DesktopPetWindow(QWidget):
     hide_main_window_requested = Signal()
     quit_requested = Signal()
 
-    MAX_IMAGE_WIDTH = 260
-    MAX_IMAGE_HEIGHT = 400
+    MAX_IMAGE_HEIGHT = 180
     PLACEHOLDER_SIZE = 180
 
     def __init__(
         self,
         profile: Mapping[str, Any],
         image_path: str | Path = IDLE_IMAGE_PATH,
+        manifest_path: str | Path = PET_MANIFEST_PATH,
+        blink_interval_provider: Callable[[], int] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -51,7 +53,16 @@ class DesktopPetWindow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.image_label)
 
-        self._load_character_image()
+        self.animation_player = PetAnimationPlayer(
+            manifest_path,
+            blink_interval_provider,
+            self,
+        )
+        self.animation_player.frame_changed.connect(self._display_pixmap)
+        if self.animation_player.load():
+            self.animation_player.start()
+        else:
+            self._load_character_image()
         self.refresh_profile(self._profile)
 
     def _load_character_image(self) -> None:
@@ -59,18 +70,14 @@ class DesktopPetWindow(QWidget):
         if pixmap.isNull():
             self._show_placeholder()
             return
+        self._display_pixmap(pixmap)
 
-        if (
-            pixmap.width() > self.MAX_IMAGE_WIDTH
-            or pixmap.height() > self.MAX_IMAGE_HEIGHT
-        ):
-            pixmap = pixmap.scaled(
-                self.MAX_IMAGE_WIDTH,
+    def _display_pixmap(self, pixmap: QPixmap) -> None:
+        if pixmap.height() > self.MAX_IMAGE_HEIGHT:
+            pixmap = pixmap.scaledToHeight(
                 self.MAX_IMAGE_HEIGHT,
-                Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
-
         self.image_label.setStyleSheet("background: transparent;")
         self.image_label.setText("")
         self.image_label.setPixmap(pixmap)
