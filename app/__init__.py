@@ -1,0 +1,1 @@
+"""DesktopPetAgent user-interface package."""

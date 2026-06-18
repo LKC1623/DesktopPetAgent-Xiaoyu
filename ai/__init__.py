@@ -1,0 +1,1 @@
+"""DesktopPetAgent AI integration boundaries."""
