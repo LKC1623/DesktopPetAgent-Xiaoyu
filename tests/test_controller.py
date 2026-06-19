@@ -1,7 +1,13 @@
 import threading
 import time
 
-from ai.llm_client import BaseLLMClient, LLMMessage, LLMResponse
+from ai.llm_client import (
+    BaseLLMClient,
+    DeepSeekLLMClient,
+    LLMMessage,
+    LLMResponse,
+)
+from ai.llm_config import LLMConfig
 from ai.memory_manager import MemoryManager
 from app.controller import AppController
 from app.ui_preferences import UiPreferencesManager
@@ -54,7 +60,7 @@ def wait_until(qapp, predicate, timeout_ms=2000):
     assert predicate(), "condition did not become true before timeout"
 
 
-def build_controller(qapp, tmp_path, llm_client=None):
+def build_controller(qapp, tmp_path, llm_client=None, llm_config=None):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
     controller = AppController(
@@ -64,6 +70,7 @@ def build_controller(qapp, tmp_path, llm_client=None):
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
         llm_client=llm_client,
+        llm_config=llm_config,
     )
     return controller, manager
 
@@ -304,3 +311,66 @@ def test_empty_chat_input_does_not_call_llm_client(qapp, tmp_path):
 
     assert client.calls == []
     assert controller.chat_window.send_button.isEnabled()
+
+
+def test_controller_uses_factory_when_deepseek_configured(qapp, tmp_path):
+    config = LLMConfig(
+        provider="deepseek",
+        raw_provider="deepseek",
+        deepseek_api_key="",
+        deepseek_base_url="https://example.invalid",
+        deepseek_model="deepseek-test",
+        timeout_seconds=9,
+    )
+
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        llm_config=config,
+    )
+
+    assert isinstance(controller.llm_client, DeepSeekLLMClient)
+    assert controller.llm_client.api_key == ""
+    assert controller.llm_client.model == "deepseek-test"
+
+
+def test_deepseek_error_response_uses_specific_friendly_message(qapp, tmp_path):
+    client = RecordingClient(
+        LLMResponse(
+            text="",
+            provider="deepseek",
+            model="deepseek-test",
+            error="deepseek_timeout",
+        )
+    )
+    controller, _ = build_controller(qapp, tmp_path, llm_client=client)
+    controller.chat_window.input_edit.setPlainText("测试 DeepSeek")
+
+    controller.chat_window.send_current_message()
+
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+    history = controller.chat_window.history_view.toPlainText()
+    assert (
+        "我这边暂时连接不上 DeepSeek，可以检查一下 API Key、网络或模型配置。"
+        in history
+    )
+    assert "deepseek_timeout" not in history
+
+
+def test_deepseek_worker_exception_uses_specific_friendly_message(qapp, tmp_path):
+    config = LLMConfig(provider="deepseek", raw_provider="deepseek")
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        llm_client=RaisingClient(),
+        llm_config=config,
+    )
+    controller.chat_window.input_edit.setPlainText("触发异常")
+
+    controller.chat_window.send_current_message()
+
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+    assert (
+        "我这边暂时连接不上 DeepSeek，可以检查一下 API Key、网络或模型配置。"
+        in controller.chat_window.history_view.toPlainText()
+    )

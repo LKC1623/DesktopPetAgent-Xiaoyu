@@ -255,8 +255,8 @@ class ChatWindow(QWidget):
         self.set_request_in_flight(False)
         self.input_edit.setFocus()
 
-    def show_reply_error(self) -> None:
-        self.append_assistant_message(self.FRIENDLY_ERROR_MESSAGE)
+    def show_reply_error(self, message: str | None = None) -> None:
+        self.append_assistant_message(message or self.FRIENDLY_ERROR_MESSAGE)
 
     @property
     def _pet_name(self) -> str:

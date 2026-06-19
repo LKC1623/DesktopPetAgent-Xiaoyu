@@ -4,6 +4,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal
 
+import httpx
+
+from ai.llm_config import LLMConfig
+
 
 LLMRole = Literal["system", "user", "assistant"]
 SUPPORTED_ROLES = {"system", "user", "assistant"}
@@ -89,3 +93,88 @@ class FakeLLMClient(BaseLLMClient):
             elif line.startswith("用户称呼："):
                 user_name = line.removeprefix("用户称呼：").strip() or user_name
         return pet_name, user_name
+
+
+class DeepSeekLLMClient(BaseLLMClient):
+    """Synchronous DeepSeek chat-completions client for Qt workers."""
+
+    provider = "deepseek"
+
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        model: str,
+        timeout_seconds: float,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.api_key = api_key
+        self.base_url = base_url
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+        self.transport = transport
+
+    def generate_reply(self, messages: list[LLMMessage]) -> LLMResponse:
+        if not self.api_key.strip():
+            return self._error_response("deepseek_missing_api_key")
+
+        endpoint = f"{self.base_url.rstrip('/')}/chat/completions"
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": message.role, "content": message.content}
+                for message in messages
+            ],
+            "stream": False,
+        }
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            with httpx.Client(
+                timeout=self.timeout_seconds,
+                transport=self.transport,
+            ) as client:
+                response = client.post(endpoint, headers=headers, json=payload)
+                response.raise_for_status()
+        except httpx.TimeoutException:
+            return self._error_response("deepseek_timeout")
+        except httpx.HTTPStatusError:
+            return self._error_response("deepseek_http_error")
+        except httpx.RequestError:
+            return self._error_response("deepseek_network_error")
+
+        try:
+            response_data = response.json()
+            choices = response_data["choices"]
+            content = choices[0]["message"]["content"]
+        except (ValueError, TypeError, KeyError, IndexError):
+            return self._error_response("deepseek_invalid_response")
+        if not isinstance(content, str) or not content.strip():
+            return self._error_response("deepseek_invalid_response")
+
+        return LLMResponse(
+            text=content.strip(),
+            provider=self.provider,
+            model=self.model,
+        )
+
+    def _error_response(self, error_code: str) -> LLMResponse:
+        return LLMResponse(
+            text="",
+            provider=self.provider,
+            model=self.model,
+            error=error_code,
+        )
+
+
+def create_llm_client(config: LLMConfig) -> BaseLLMClient:
+    if config.provider == "deepseek":
+        return DeepSeekLLMClient(
+            api_key=config.deepseek_api_key,
+            base_url=config.deepseek_base_url,
+            model=config.deepseek_model,
+            timeout_seconds=config.timeout_seconds,
+        )
+    return FakeLLMClient(config.model)

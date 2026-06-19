@@ -6,7 +6,12 @@ from typing import Any, Mapping
 from PySide6.QtCore import QObject, QThreadPool, Slot
 from PySide6.QtWidgets import QApplication
 
-from ai.llm_client import BaseLLMClient, FakeLLMClient, LLMMessage, LLMResponse
+from ai.llm_client import (
+    BaseLLMClient,
+    LLMMessage,
+    LLMResponse,
+    create_llm_client,
+)
 from ai.llm_config import LLMConfig, load_llm_config
 from ai.memory_manager import MemoryManager
 from ai.prompt_builder import PromptBuilder
@@ -21,6 +26,11 @@ from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
 
 class AppController(QObject):
     """Coordinate the control panel and desktop pet windows."""
+
+    DEEPSEEK_ERROR_MESSAGE = (
+        "我这边暂时连接不上 DeepSeek，"
+        "可以检查一下 API Key、网络或模型配置。"
+    )
 
     def __init__(
         self,
@@ -44,7 +54,7 @@ class AppController(QObject):
         ui_preferences = self.ui_preferences_manager.load_preferences()
         self._profile = dict(profile)
         self.llm_config = llm_config or load_llm_config()
-        self.llm_client = llm_client or FakeLLMClient(self.llm_config.model)
+        self.llm_client = llm_client or create_llm_client(self.llm_config)
         self.prompt_builder = prompt_builder or PromptBuilder()
         self.thread_pool = thread_pool or QThreadPool.globalInstance()
         self.conversation_history: list[LLMMessage] = []
@@ -131,8 +141,11 @@ class AppController(QObject):
 
     @Slot(object)
     def _on_llm_succeeded(self, response: LLMResponse) -> None:
-        if not isinstance(response, LLMResponse) or response.error:
+        if not isinstance(response, LLMResponse):
             self._finish_with_error()
+            return
+        if response.error:
+            self._finish_with_error(response.provider)
             return
 
         self.conversation_history.append(
@@ -143,10 +156,13 @@ class AppController(QObject):
 
     @Slot(str)
     def _on_llm_failed(self, _error: str) -> None:
-        self._finish_with_error()
+        self._finish_with_error(self.llm_config.provider)
 
-    def _finish_with_error(self) -> None:
+    def _finish_with_error(self, provider: str | None = None) -> None:
         self._clear_active_request()
+        if provider == "deepseek":
+            self.chat_window.show_reply_error(self.DEEPSEEK_ERROR_MESSAGE)
+            return
         self.chat_window.show_reply_error()
 
     def _clear_active_request(self) -> None:

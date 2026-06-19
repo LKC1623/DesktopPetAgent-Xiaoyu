@@ -109,6 +109,19 @@ def test_reply_error_is_friendly_and_restores_send(qapp):
     window.close()
 
 
+def test_reply_error_accepts_controller_supplied_friendly_message(qapp):
+    window = ChatWindow({**DEFAULT_PROFILE, "pet_name": "小雨"})
+    window.input_edit.setPlainText("第一条")
+    window.send_current_message()
+
+    window.show_reply_error("DeepSeek 连接提示")
+
+    assert "小雨：DeepSeek 连接提示" in window.history_view.toPlainText()
+    assert window.send_button.isEnabled()
+    assert window.thinking_label.isHidden()
+    window.close()
+
+
 def test_enter_sends_and_shift_enter_inserts_newline(qapp):
     window = ChatWindow(DEFAULT_PROFILE)
     window.show()

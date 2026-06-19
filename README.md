@@ -1,6 +1,6 @@
 # DesktopPetAgent
 
-DesktopPetAgent 是一个桌面陪伴型智能体项目。当前 V1.2.1 提供小型 PySide6 桌宠悬浮窗口、基础帧动画架构、控制面板、JSON 档案管理和设置界面。
+DesktopPetAgent 是一个桌面陪伴型智能体项目。当前版本提供 PySide6 桌宠悬浮窗口、帧动画、控制面板、设置、文字聊天，以及可选的 DeepSeek 文本模型接入。
 
 ## 环境要求
 
@@ -34,6 +34,33 @@ python main.py
 首次启动时，如果 `memory/profile.json` 不存在，程序会自动创建默认档案。设置界面可修改用户称呼、桌宠名字、项目名称、性格描述、关系定位和目标列表。
 
 目标列表每行填写一个目标。保存后配置会写回 UTF-8 JSON，控制面板、Tooltip、右键菜单、悬停名字胶囊和操作气泡立即刷新。桌宠名字或用户称呼为空时，会分别回退为“未命名”和“张先生”。
+
+## 聊天模型配置
+
+程序默认使用完全离线的 `FakeLLMClient`，不需要 API Key，也不会发送网络请求：
+
+```env
+LLM_PROVIDER=fake
+LLM_MODEL=fake-local
+```
+
+如需使用 DeepSeek，可将 `.env.example` 复制为项目根目录下的本地 `.env`，然后只在本地填写：
+
+```env
+LLM_PROVIDER=deepseek
+LLM_MODEL=fake-local
+
+DEEPSEEK_API_KEY=你的本地密钥
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-v4-flash
+LLM_TIMEOUT_SECONDS=30
+```
+
+真实 `.env` 已被 Git 忽略。不要将密钥写入代码、`.env.example`、测试或提交记录。系统环境变量优先于 `.env`，包括显式设置为空的变量。
+
+当明确选择 DeepSeek 但缺少密钥、网络超时、接口报错或响应异常时，程序不会静默切回假回复，而会在聊天窗口显示安全提示。未知的 `LLM_PROVIDER` 才会记录不含敏感信息的警告并回退到 Fake。
+
+建议使用 `deepseek-v4-flash`。旧模型名称后续可能不再推荐或可能停用，请以 [DeepSeek 官方文档](https://api-docs.deepseek.com/) 为准。
 
 ## 角色资源
 
@@ -96,11 +123,15 @@ python -m pytest -q
 - `profile.json` 自动创建、补全、校验和保存
 - 未知档案字段保留
 - AppController 的简单窗口协调和设置保存后的 Qt Signal 即时刷新
+- 现代深色聊天界面、运行期消息历史和 PromptBuilder
+- `QRunnable + QThreadPool` 后台模型调用与单请求在途保护
+- 离线 FakeLLMClient 和可选 DeepSeek 非流式文本聊天
+- dotenv 配置、可配置超时和不泄露敏感信息的错误映射
 
 当前未实现：
 
-- 最终 Q 版美术资产、Live2D 和位置持久化
-- 聊天或任何大模型 API
+- Live2D 和位置持久化
+- 流式模型回复、OpenAI、Gemini 和多模型自动路由
 - 截图、OCR、语音
 - 主动互动或电脑自动控制
 
