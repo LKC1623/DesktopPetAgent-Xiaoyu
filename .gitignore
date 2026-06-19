@@ -9,4 +9,5 @@ venv/
 .coverage
 htmlcov/
 memory/profile.json
+memory/ui_preferences.json
 assets/character/idle.png

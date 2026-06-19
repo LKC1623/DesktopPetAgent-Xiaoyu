@@ -11,8 +11,8 @@ def test_chat_window_can_be_created_with_profile_title(qapp):
     window = ChatWindow({**DEFAULT_PROFILE, "pet_name": "小雨"})
 
     assert window.windowTitle() == "和小雨聊天"
-    assert window.size().width() == 420
-    assert window.size().height() == 520
+    assert window.size().width() == 480
+    assert window.size().height() == 600
     assert window.history_view.isReadOnly()
     window.close()
 
@@ -112,4 +112,36 @@ def test_closing_and_reopening_preserves_runtime_history(qapp):
 
     assert window.isVisible()
     assert window.history_view.toPlainText() == previous_history
+    window.close()
+
+
+def test_messages_render_as_aligned_plain_text_bubbles(qapp):
+    window = ChatWindow(
+        {**DEFAULT_PROFILE, "pet_name": "小雨", "user_name": "航"}
+    )
+    window.input_edit.setPlainText("<b>你好</b>")
+
+    window.send_button.click()
+
+    assert window.history_view.message_count == 2
+    user_bubble, pet_bubble = window.history_view.message_widgets
+    assert user_bubble.property("role") == "user"
+    assert user_bubble.sender_label.text() == "你"
+    assert user_bubble.content_label.text() == "<b>你好</b>"
+    assert user_bubble.content_label.textFormat() == Qt.TextFormat.PlainText
+    assert pet_bubble.property("role") == "pet"
+    assert pet_bubble.sender_label.text() == "小雨"
+    window.close()
+
+
+def test_message_history_scrolls_to_bottom(qapp):
+    window = ChatWindow(DEFAULT_PROFILE)
+    window.resize(480, 300)
+    for index in range(20):
+        window._append_message("你", f"第 {index} 条消息")
+    window.show()
+    qapp.processEvents()
+
+    scroll_bar = window.history_view.verticalScrollBar()
+    assert scroll_bar.value() == scroll_bar.maximum()
     window.close()

@@ -150,6 +150,8 @@ def test_window_is_frameless_translucent_always_on_top_tool(qapp, tmp_path):
     assert flags & Qt.WindowType.WindowStaysOnTopHint
     assert flags & Qt.WindowType.Tool
     assert window.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    assert window.objectName() == "desktopPetWindow"
+    assert window.image_label.objectName() == "petImageLabel"
 
 
 def test_context_menu_actions_emit_requests(qapp, tmp_path):

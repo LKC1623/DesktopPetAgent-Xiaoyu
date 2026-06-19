@@ -70,3 +70,14 @@ def test_escape_closes_action_bubble(qapp):
     qapp.processEvents()
 
     assert not bubble.isVisible()
+
+
+def test_pet_widgets_use_shared_theme_roles_and_soft_shadow(qapp):
+    badge = PetNameBadge(DEFAULT_PROFILE)
+    bubble = PetActionBubble(DEFAULT_PROFILE)
+
+    assert badge.styleSheet() == ""
+    assert bubble.styleSheet() == ""
+    assert badge.graphicsEffect() is not None
+    assert bubble.graphicsEffect() is not None
+    assert bubble.chat_button.property("role") == "primary"

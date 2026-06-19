@@ -41,6 +41,7 @@ class DesktopPetWindow(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self.setObjectName("desktopPetWindow")
         self._profile = dict(profile)
         self._image_path = Path(image_path)
         self._press_global_position: QPoint | None = None
@@ -55,6 +56,7 @@ class DesktopPetWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         self.image_label = QLabel()
+        self.image_label.setObjectName("petImageLabel")
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents,

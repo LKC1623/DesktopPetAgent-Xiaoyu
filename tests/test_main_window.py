@@ -39,3 +39,33 @@ def test_main_window_accepts_initial_profile_without_reading_disk(qapp, tmp_path
 
     assert window.windowTitle() == "DesktopPetAgent - 小雨"
     assert not manager.profile_path.exists()
+
+
+def test_main_window_displays_profile_card_and_emits_chat_request(qapp, tmp_path):
+    manager = MemoryManager(tmp_path / "profile.json")
+    window = MainWindow(manager)
+    emitted = []
+    window.open_chat_requested.connect(lambda: emitted.append("chat"))
+
+    window.chat_button.click()
+
+    assert window.relationship_label.text() == "桌面智能陪伴体"
+    assert window.status_label.text() == "在线"
+    assert window.background_widget.objectName() == "themedBackground"
+    assert emitted == ["chat"]
+
+
+def test_main_window_refreshes_relationship_text(qapp, tmp_path):
+    manager = MemoryManager(tmp_path / "profile.json")
+    window = MainWindow(manager)
+
+    window.refresh_profile(
+        {
+            **manager.load_profile(),
+            "pet_name": "小雨",
+            "relationship": "一起学习的桌面伙伴",
+        }
+    )
+
+    assert window.pet_name_label.text() == "小雨"
+    assert window.relationship_label.text() == "一起学习的桌面伙伴"

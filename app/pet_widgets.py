@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.theme import add_soft_shadow
+
 
 class PetNameBadge(QFrame):
     """Small hover badge showing online state and the current pet name."""
@@ -25,15 +27,7 @@ class PetNameBadge(QFrame):
         super().__init__(parent)
         self.setObjectName("petNameBadge")
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.setStyleSheet(
-            "QFrame#petNameBadge {"
-            "background-color: rgba(24, 26, 31, 220);"
-            "border: 1px solid rgba(255, 255, 255, 32);"
-            "border-radius: 14px;"
-            "}"
-            "QLabel { color: #F4F4F5; font-size: 12px; }"
-            "QLabel#statusDot { background-color: #59C2B1; border-radius: 4px; }"
-        )
+        add_soft_shadow(self, blur_radius=18, y_offset=4)
 
         status_dot = QLabel()
         status_dot.setObjectName("statusDot")
@@ -85,24 +79,7 @@ class PetActionBubble(QFrame):
         self.setObjectName("petActionBubble")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedWidth(230)
-        self.setStyleSheet(
-            "QFrame#petActionBubble {"
-            "background-color: rgba(24, 26, 31, 235);"
-            "border: 1px solid rgba(255, 255, 255, 32);"
-            "border-radius: 14px;"
-            "}"
-            "QLabel#greetingLabel { color: #F4F4F5; font-size: 14px; font-weight: 600; }"
-            "QLabel#relationshipLabel { color: #A1A1AA; font-size: 12px; }"
-            "QPushButton {"
-            "background-color: rgba(255, 255, 255, 18);"
-            "border: 1px solid rgba(255, 255, 255, 28);"
-            "border-radius: 8px;"
-            "color: #F4F4F5;"
-            "min-height: 32px;"
-            "padding: 0 10px;"
-            "}"
-            "QPushButton:hover { background-color: rgba(89, 194, 177, 70); }"
-        )
+        add_soft_shadow(self, blur_radius=26, y_offset=7)
 
         self.greeting_label = QLabel()
         self.greeting_label.setObjectName("greetingLabel")
@@ -110,6 +87,7 @@ class PetActionBubble(QFrame):
         self.relationship_label.setObjectName("relationshipLabel")
         self.relationship_label.setWordWrap(True)
         self.chat_button = QPushButton("聊天")
+        self.chat_button.setProperty("role", "primary")
         self.settings_button = QPushButton("设置")
         self.show_main_button = QPushButton("打开控制面板")
         self.chat_button.clicked.connect(self._request_chat)
