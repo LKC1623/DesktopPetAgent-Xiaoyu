@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "canvas": [
+    256,
+    320
+  ],
+  "default_animation": "idle",
+  "animations": {
+    "idle": {
+      "frames": [
+        "idle/00.png",
+        "idle/01.png",
+        "idle/02.png",
+        "idle/03.png"
+      ],
+      "durations_ms": [
+        600,
+        600,
+        600,
+        600
+      ],
+      "loop": true
+    },
+    "blink": {
+      "frames": [
+        "blink/00.png",
+        "blink/01.png",
+        "blink/02.png"
+      ],
+      "durations_ms": [
+        90,
+        90,
+        90
+      ],
+      "loop": false,
+      "return_to": "idle"
+    },
+    "wave": {
+      "frames": [
+        "wave/00.png",
+        "wave/01.png",
+        "wave/02.png",
+        "wave/03.png"
+      ],
+      "durations_ms": [
+        80,
+        90,
+        90,
+        140
+      ],
+      "loop": false,
+      "return_to": "idle"
+    }
+  }
+}

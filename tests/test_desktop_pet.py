@@ -50,7 +50,11 @@ def test_missing_or_damaged_image_uses_placeholder(qapp, tmp_path, filename):
     if filename == "damaged.png":
         image_path.write_text("not an image", encoding="utf-8")
 
-    window = DesktopPetWindow(DEFAULT_PROFILE, image_path)
+    window = DesktopPetWindow(
+        DEFAULT_PROFILE,
+        image_path,
+        tmp_path / "missing-manifest.json",
+    )
 
     assert window.size().width() == 180
     assert window.size().height() == 180
@@ -62,7 +66,11 @@ def test_large_image_scales_to_bounds_without_distortion(qapp, tmp_path):
     image_path = tmp_path / "large.png"
     save_test_image(image_path, 520, 800)
 
-    window = DesktopPetWindow(DEFAULT_PROFILE, image_path)
+    window = DesktopPetWindow(
+        DEFAULT_PROFILE,
+        image_path,
+        tmp_path / "missing-manifest.json",
+    )
     pixmap = window.image_label.pixmap()
 
     assert (pixmap.width(), pixmap.height()) == (117, 180)
@@ -73,7 +81,11 @@ def test_small_image_keeps_original_size(qapp, tmp_path):
     image_path = tmp_path / "small.png"
     save_test_image(image_path, 90, 120)
 
-    window = DesktopPetWindow(DEFAULT_PROFILE, image_path)
+    window = DesktopPetWindow(
+        DEFAULT_PROFILE,
+        image_path,
+        tmp_path / "missing-manifest.json",
+    )
     pixmap = window.image_label.pixmap()
 
     assert (pixmap.width(), pixmap.height()) == (90, 120)
