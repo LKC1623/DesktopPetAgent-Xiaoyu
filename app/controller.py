@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 
 from ai.memory_manager import MemoryManager
+from app.chat_window import ChatWindow
 from app.desktop_pet import DesktopPetWindow
 from app.main_window import MainWindow
 from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
@@ -28,6 +29,7 @@ class AppController:
             self.memory_manager,
             initial_profile=profile,
         )
+        self.chat_window = ChatWindow(profile)
         self.desktop_pet_window = DesktopPetWindow(
             profile,
             image_path,
@@ -36,6 +38,10 @@ class AppController:
 
         self.main_window.profile_updated.connect(
             self.desktop_pet_window.refresh_profile
+        )
+        self.main_window.profile_updated.connect(self.chat_window.refresh_profile)
+        self.desktop_pet_window.open_chat_requested.connect(
+            self.chat_window.show_and_activate
         )
         self.desktop_pet_window.open_settings_requested.connect(
             self.main_window.open_settings

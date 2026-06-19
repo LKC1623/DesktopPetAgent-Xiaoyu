@@ -320,10 +320,12 @@ def test_light_tap_toggles_bubble_when_using_fallback(qapp, tmp_path):
 def test_action_bubble_buttons_forward_window_requests(qapp, tmp_path):
     window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
     emitted = []
+    window.open_chat_requested.connect(lambda: emitted.append("chat"))
     window.open_settings_requested.connect(lambda: emitted.append("settings"))
     window.show_main_window_requested.connect(lambda: emitted.append("show"))
 
+    window.action_bubble.chat_button.click()
     window.action_bubble.settings_button.click()
     window.action_bubble.show_main_button.click()
 
-    assert emitted == ["settings", "show"]
+    assert emitted == ["chat", "settings", "show"]

@@ -20,6 +20,7 @@ def test_name_badge_displays_and_refreshes_pet_name(qapp):
 def test_action_bubble_refreshes_text_and_emits_buttons(qapp):
     bubble = PetActionBubble(DEFAULT_PROFILE)
     emitted = []
+    bubble.chat_requested.connect(lambda: emitted.append("chat"))
     bubble.settings_requested.connect(lambda: emitted.append("settings"))
     bubble.show_main_requested.connect(lambda: emitted.append("show"))
 
@@ -30,12 +31,13 @@ def test_action_bubble_refreshes_text_and_emits_buttons(qapp):
             "relationship": "桌面伙伴",
         }
     )
+    bubble.chat_button.click()
     bubble.settings_button.click()
     bubble.show_main_button.click()
 
     assert bubble.greeting_label.text() == "你好，我是“小雨”"
     assert bubble.relationship_label.text() == "桌面伙伴"
-    assert emitted == ["settings", "show"]
+    assert emitted == ["chat", "settings", "show"]
 
 
 def test_action_bubble_prefers_right_and_falls_back_left(qapp):

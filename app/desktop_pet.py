@@ -22,6 +22,7 @@ from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
 class DesktopPetWindow(QWidget):
     """Display a character image or a safe placeholder."""
 
+    open_chat_requested = Signal()
     open_settings_requested = Signal()
     show_main_window_requested = Signal()
     hide_main_window_requested = Signal()
@@ -67,6 +68,7 @@ class DesktopPetWindow(QWidget):
         self.name_badge = PetNameBadge(profile, self)
         self.name_badge.hide()
         self.action_bubble = PetActionBubble(profile, self)
+        self.action_bubble.chat_requested.connect(self.open_chat_requested.emit)
         self.action_bubble.settings_requested.connect(
             self.open_settings_requested.emit
         )

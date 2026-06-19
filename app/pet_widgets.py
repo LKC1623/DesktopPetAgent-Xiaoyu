@@ -63,8 +63,9 @@ class PetNameBadge(QFrame):
 
 
 class PetActionBubble(QFrame):
-    """Popup with profile context and the two primary desktop-pet actions."""
+    """Popup with profile context and the primary desktop-pet actions."""
 
+    chat_requested = Signal()
     settings_requested = Signal()
     show_main_requested = Signal()
 
@@ -108,8 +109,10 @@ class PetActionBubble(QFrame):
         self.relationship_label = QLabel()
         self.relationship_label.setObjectName("relationshipLabel")
         self.relationship_label.setWordWrap(True)
+        self.chat_button = QPushButton("聊天")
         self.settings_button = QPushButton("设置")
         self.show_main_button = QPushButton("打开控制面板")
+        self.chat_button.clicked.connect(self._request_chat)
         self.settings_button.clicked.connect(self._request_settings)
         self.show_main_button.clicked.connect(self._request_show_main)
 
@@ -119,6 +122,7 @@ class PetActionBubble(QFrame):
         layout.addWidget(self.greeting_label)
         layout.addWidget(self.relationship_label)
         layout.addSpacing(2)
+        layout.addWidget(self.chat_button)
         layout.addWidget(self.settings_button)
         layout.addWidget(self.show_main_button)
         self.update_profile(profile)
@@ -158,6 +162,10 @@ class PetActionBubble(QFrame):
     def _request_settings(self) -> None:
         self.hide()
         self.settings_requested.emit()
+
+    def _request_chat(self) -> None:
+        self.hide()
+        self.chat_requested.emit()
 
     def _request_show_main(self) -> None:
         self.hide()
