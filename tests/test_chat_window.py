@@ -1,7 +1,7 @@
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextCursor
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from ai.memory_manager import DEFAULT_PROFILE
 from app.chat_window import ChatWindow
@@ -17,62 +17,95 @@ def test_chat_window_can_be_created_with_profile_title(qapp):
     window.close()
 
 
-def test_send_appends_user_and_mock_reply_then_clears_input(qapp):
+def test_send_appends_user_emits_submission_and_enters_thinking(qapp):
     window = ChatWindow(
         {**DEFAULT_PROFILE, "pet_name": "小雨", "user_name": "航"}
     )
+    submitted = QSignalSpy(window.message_submitted)
     window.input_edit.setPlainText("你好")
 
     window.send_button.click()
 
     history = window.history_view.toPlainText()
     assert "你：你好" in history
-    assert "小雨：你好呀，航。" in history
+    assert "小雨：" not in history
+    assert submitted.count() == 1
+    assert submitted.at(0) == ["你好"]
     assert window.input_edit.toPlainText() == ""
+    assert not window.send_button.isEnabled()
+    assert window.input_edit.isEnabled()
+    assert not window.thinking_label.isHidden()
     window.close()
 
 
 def test_empty_input_does_not_append_messages(qapp):
     window = ChatWindow(DEFAULT_PROFILE)
+    submitted = QSignalSpy(window.message_submitted)
     window.input_edit.setPlainText("  \n  ")
 
     window.send_button.click()
 
     assert window.history_view.toPlainText() == ""
+    assert submitted.count() == 0
+    assert window.send_button.isEnabled()
     window.close()
 
 
-@pytest.mark.parametrize(
-    ("user_text", "expected"),
-    [
-        ("设置在哪里", "可以从我的气泡或者右键菜单打开设置。"),
-        ("你是谁", "我是小雨，你的桌面智能陪伴体。"),
-        ("今天学习 Python", "我收到啦，航。真正的大模型对话会在后续版本接入。"),
-    ],
-)
-def test_generate_mock_reply_rules(qapp, user_text, expected):
-    window = ChatWindow(
-        {**DEFAULT_PROFILE, "pet_name": "小雨", "user_name": "航"}
-    )
-
-    assert window.generate_mock_reply(user_text) == expected
-    window.close()
-
-
-def test_profile_refresh_updates_title_and_future_reply(qapp):
+def test_profile_refresh_updates_title_and_thinking_text(qapp):
     window = ChatWindow(DEFAULT_PROFILE)
 
     window.refresh_profile(
         {**DEFAULT_PROFILE, "pet_name": "小雨", "user_name": "航"}
     )
-    window.input_edit.setPlainText("收到吗")
-    window.send_button.click()
 
     assert window.windowTitle() == "和小雨聊天"
-    assert (
-        "小雨：我收到啦，航。真正的大模型对话会在后续版本接入。"
-        in window.history_view.toPlainText()
+    assert window.thinking_label.text() == "小雨正在思考..."
+    window.close()
+
+
+def test_second_send_while_thinking_keeps_draft_and_emits_nothing(qapp):
+    window = ChatWindow(DEFAULT_PROFILE)
+    submitted = QSignalSpy(window.message_submitted)
+    window.input_edit.setPlainText("第一条")
+    window.send_current_message()
+    window.input_edit.setPlainText("等待中的草稿")
+
+    window.send_current_message()
+
+    assert submitted.count() == 1
+    assert window.input_edit.toPlainText() == "等待中的草稿"
+    assert window.history_view.message_count == 1
+    window.close()
+
+
+def test_assistant_reply_restores_send_and_preserves_draft(qapp):
+    window = ChatWindow({**DEFAULT_PROFILE, "pet_name": "小雨"})
+    window.input_edit.setPlainText("第一条")
+    window.send_current_message()
+    window.input_edit.setPlainText("下一条草稿")
+
+    window.append_assistant_message("收到啦。")
+
+    assert "小雨：收到啦。" in window.history_view.toPlainText()
+    assert window.send_button.isEnabled()
+    assert window.input_edit.isEnabled()
+    assert window.thinking_label.isHidden()
+    assert window.input_edit.toPlainText() == "下一条草稿"
+    window.close()
+
+
+def test_reply_error_is_friendly_and_restores_send(qapp):
+    window = ChatWindow({**DEFAULT_PROFILE, "pet_name": "小雨"})
+    window.input_edit.setPlainText("第一条")
+    window.send_current_message()
+
+    window.show_reply_error()
+
+    assert "小雨：抱歉，我暂时无法回复，请稍后再试。" in (
+        window.history_view.toPlainText()
     )
+    assert window.send_button.isEnabled()
+    assert window.thinking_label.isHidden()
     window.close()
 
 
@@ -96,6 +129,7 @@ def test_enter_sends_and_shift_enter_inserts_newline(qapp):
     QTest.keyClick(window.input_edit, Qt.Key.Key_Return)
 
     assert "你：第一行\n第二行" in window.history_view.toPlainText()
+    assert window.history_view.message_count == 1
     assert window.input_edit.toPlainText() == ""
     window.close()
 
@@ -104,6 +138,7 @@ def test_closing_and_reopening_preserves_runtime_history(qapp):
     window = ChatWindow(DEFAULT_PROFILE)
     window.input_edit.setPlainText("你好")
     window.send_button.click()
+    window.append_assistant_message("你好呀。")
     previous_history = window.history_view.toPlainText()
 
     window.show()
@@ -122,6 +157,8 @@ def test_messages_render_as_aligned_plain_text_bubbles(qapp):
     window.input_edit.setPlainText("<b>你好</b>")
 
     window.send_button.click()
+
+    window.append_assistant_message("你好呀，航。")
 
     assert window.history_view.message_count == 2
     user_bubble, pet_bubble = window.history_view.message_widgets

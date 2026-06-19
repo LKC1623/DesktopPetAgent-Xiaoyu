@@ -126,7 +126,10 @@ class ChatHistoryView(QScrollArea):
 
 
 class ChatWindow(QWidget):
-    """In-memory chat UI with deterministic V1.3 mock replies."""
+    """In-memory chat presentation that delegates reply generation."""
+
+    message_submitted = Signal(str)
+    FRIENDLY_ERROR_MESSAGE = "抱歉，我暂时无法回复，请稍后再试。"
 
     def __init__(
         self,
@@ -141,12 +144,16 @@ class ChatWindow(QWidget):
             **DEFAULT_UI_PREFERENCES,
             **dict(ui_preferences or {}),
         }
+        self._request_in_flight = False
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
 
         self.conversation_title_label = QLabel()
         self.conversation_title_label.setObjectName("chatConversationTitle")
         self.relationship_label = QLabel()
         self.relationship_label.setProperty("muted", True)
+        self.thinking_label = QLabel()
+        self.thinking_label.setProperty("muted", True)
+        self.thinking_label.hide()
 
         header = QFrame()
         header.setObjectName("chatHeader")
@@ -155,6 +162,7 @@ class ChatWindow(QWidget):
         header_layout.setSpacing(2)
         header_layout.addWidget(self.conversation_title_label)
         header_layout.addWidget(self.relationship_label)
+        header_layout.addWidget(self.thinking_label)
 
         self.history_view = ChatHistoryView()
 
@@ -211,6 +219,7 @@ class ChatWindow(QWidget):
         self.relationship_label.setText(
             str(self._profile.get("relationship") or "桌面智能陪伴体")
         )
+        self.thinking_label.setText(f"{self._pet_name}正在思考...")
 
     def refresh_ui_preferences(self, preferences: Mapping[str, Any]) -> None:
         self._ui_preferences = dict(preferences)
@@ -223,34 +232,35 @@ class ChatWindow(QWidget):
         self.input_edit.setFocus()
 
     def send_current_message(self) -> None:
+        if self._request_in_flight:
+            return
         user_text = self.input_edit.toPlainText().strip()
         if not user_text:
             return
 
         self._append_message("你", user_text)
         self.input_edit.clear()
-        self._append_message(self._pet_name, self.generate_mock_reply(user_text))
+        self.set_request_in_flight(True)
+        self.message_submitted.emit(user_text)
         self.input_edit.setFocus()
 
-    def generate_mock_reply(self, user_text: str) -> str:
-        if "你好" in user_text:
-            return f"你好呀，{self._user_name}。"
-        if "设置" in user_text:
-            return "可以从我的气泡或者右键菜单打开设置。"
-        if "你是谁" in user_text:
-            return f"我是{self._pet_name}，你的桌面智能陪伴体。"
-        return (
-            f"我收到啦，{self._user_name}。"
-            "真正的大模型对话会在后续版本接入。"
-        )
+    def set_request_in_flight(self, in_flight: bool) -> None:
+        self._request_in_flight = in_flight
+        self.send_button.setEnabled(not in_flight)
+        self.send_button.setText("发送中" if in_flight else "发送")
+        self.thinking_label.setVisible(in_flight)
+
+    def append_assistant_message(self, message: str) -> None:
+        self._append_message(self._pet_name, message)
+        self.set_request_in_flight(False)
+        self.input_edit.setFocus()
+
+    def show_reply_error(self) -> None:
+        self.append_assistant_message(self.FRIENDLY_ERROR_MESSAGE)
 
     @property
     def _pet_name(self) -> str:
         return str(self._profile.get("pet_name") or "未命名")
-
-    @property
-    def _user_name(self) -> str:
-        return str(self._profile.get("user_name") or "张先生")
 
     def _append_message(self, sender: str, message: str) -> None:
         role = "user" if sender == "你" else "pet"

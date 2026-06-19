@@ -1,19 +1,25 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, Mapping
 
+from PySide6.QtCore import QObject, QThreadPool, Slot
 from PySide6.QtWidgets import QApplication
 
+from ai.llm_client import BaseLLMClient, FakeLLMClient, LLMMessage, LLMResponse
+from ai.llm_config import LLMConfig, load_llm_config
 from ai.memory_manager import MemoryManager
+from ai.prompt_builder import PromptBuilder
 from app.chat_window import ChatWindow
 from app.desktop_pet import DesktopPetWindow
+from app.llm_worker import LLMRequestTask
 from app.main_window import MainWindow
 from app.theme import apply_app_theme
 from app.ui_preferences import UiPreferencesManager
 from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
 
 
-class AppController:
+class AppController(QObject):
     """Coordinate the control panel and desktop pet windows."""
 
     def __init__(
@@ -23,7 +29,12 @@ class AppController:
         image_path: str | Path = IDLE_IMAGE_PATH,
         manifest_path: str | Path = PET_MANIFEST_PATH,
         ui_preferences_manager: UiPreferencesManager | None = None,
+        llm_client: BaseLLMClient | None = None,
+        prompt_builder: PromptBuilder | None = None,
+        llm_config: LLMConfig | None = None,
+        thread_pool: QThreadPool | None = None,
     ) -> None:
+        super().__init__()
         self.application = application
         self.memory_manager = memory_manager
         self.ui_preferences_manager = (
@@ -31,6 +42,14 @@ class AppController:
         )
         profile = self.memory_manager.load_profile()
         ui_preferences = self.ui_preferences_manager.load_preferences()
+        self._profile = dict(profile)
+        self.llm_config = llm_config or load_llm_config()
+        self.llm_client = llm_client or FakeLLMClient(self.llm_config.model)
+        self.prompt_builder = prompt_builder or PromptBuilder()
+        self.thread_pool = thread_pool or QThreadPool.globalInstance()
+        self.conversation_history: list[LLMMessage] = []
+        self._request_in_flight = False
+        self._active_llm_task: LLMRequestTask | None = None
         apply_app_theme(self.application, ui_preferences)
 
         self.main_window = MainWindow(
@@ -46,10 +65,7 @@ class AppController:
             manifest_path,
         )
 
-        self.main_window.profile_updated.connect(
-            self.desktop_pet_window.refresh_profile
-        )
-        self.main_window.profile_updated.connect(self.chat_window.refresh_profile)
+        self.main_window.profile_updated.connect(self._on_profile_updated)
         self.main_window.open_chat_requested.connect(
             self.chat_window.show_and_activate
         )
@@ -69,6 +85,7 @@ class AppController:
             self.main_window.hide
         )
         self.desktop_pet_window.quit_requested.connect(self.application.quit)
+        self.chat_window.message_submitted.connect(self._submit_chat_message)
 
     def start(self) -> None:
         self.main_window.hide()
@@ -83,3 +100,55 @@ class AppController:
         apply_app_theme(self.application, preferences)
         self.main_window.refresh_ui_preferences(preferences)
         self.chat_window.refresh_ui_preferences(preferences)
+
+    @Slot(object)
+    def _on_profile_updated(self, profile: Mapping[str, Any]) -> None:
+        self._profile = dict(profile)
+        self.desktop_pet_window.refresh_profile(profile)
+        self.chat_window.refresh_profile(profile)
+
+    @Slot(str)
+    def _submit_chat_message(self, user_text: str) -> None:
+        if self._request_in_flight:
+            return
+
+        self._request_in_flight = True
+        self.chat_window.set_request_in_flight(True)
+        messages = self.prompt_builder.build_messages(
+            self._profile,
+            self.conversation_history,
+            user_text,
+        )
+        self.conversation_history.append(
+            LLMMessage(role="user", content=user_text)
+        )
+
+        task = LLMRequestTask(self.llm_client, messages)
+        task.signals.succeeded.connect(self._on_llm_succeeded)
+        task.signals.failed.connect(self._on_llm_failed)
+        self._active_llm_task = task
+        self.thread_pool.start(task)
+
+    @Slot(object)
+    def _on_llm_succeeded(self, response: LLMResponse) -> None:
+        if not isinstance(response, LLMResponse) or response.error:
+            self._finish_with_error()
+            return
+
+        self.conversation_history.append(
+            LLMMessage(role="assistant", content=response.text)
+        )
+        self._clear_active_request()
+        self.chat_window.append_assistant_message(response.text)
+
+    @Slot(str)
+    def _on_llm_failed(self, _error: str) -> None:
+        self._finish_with_error()
+
+    def _finish_with_error(self) -> None:
+        self._clear_active_request()
+        self.chat_window.show_reply_error()
+
+    def _clear_active_request(self) -> None:
+        self._request_in_flight = False
+        self._active_llm_task = None
