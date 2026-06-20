@@ -21,6 +21,17 @@ def test_stylesheet_contains_shared_interaction_states():
     assert "#desktopPetWindow" in stylesheet
 
 
+def test_stylesheet_contains_scoped_quick_chat_surface():
+    stylesheet = build_stylesheet(DEFAULT_UI_PREFERENCES)
+
+    assert "QWidget#quickChatWindow" in stylesheet
+    assert "QFrame#quickChatCard" in stylesheet
+    assert "QLabel#quickChatTitle" in stylesheet
+    assert "QLabel#quickChatStatus" in stylesheet
+    assert "QLineEdit#quickChatInput" in stylesheet
+    assert "QPushButton#quickChatSendButton" in stylesheet
+
+
 def test_apply_app_theme_sets_font_and_stylesheet(qapp):
     apply_app_theme(qapp, DEFAULT_UI_PREFERENCES)
 

@@ -16,7 +16,12 @@ DEFAULT_UI_PREFERENCES: dict[str, Any] = {
     "background_type": "color",
     "background_color": "#0F172A",
     "background_image": "",
+    "reply_bubble_color": "teal",
 }
+
+REPLY_BUBBLE_COLOR_NAMES = frozenset(
+    {"teal", "blue", "purple", "pink", "orange", "dark"}
+)
 
 _HEX_COLOR_PATTERN = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -81,6 +86,12 @@ class UiPreferencesManager:
             normalized["background_image"] = background_image.strip()
         else:
             normalized["background_image"] = ""
+
+        reply_bubble_color = normalized.get("reply_bubble_color")
+        if reply_bubble_color not in REPLY_BUBBLE_COLOR_NAMES:
+            normalized["reply_bubble_color"] = DEFAULT_UI_PREFERENCES[
+                "reply_bubble_color"
+            ]
 
         if normalized["background_type"] == "image":
             image_path = normalized["background_image"]

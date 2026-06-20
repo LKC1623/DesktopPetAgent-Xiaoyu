@@ -2,6 +2,9 @@ import threading
 import time
 import json
 
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+
 from ai.chat_history import ChatHistoryManager
 from ai.llm_client import (
     BaseLLMClient,
@@ -12,6 +15,11 @@ from ai.llm_client import (
 from ai.llm_config import LLMConfig
 from ai.memory_manager import MemoryManager
 from app.controller import AppController
+from app.global_hotkey import (
+    DEFAULT_HOTKEY_ID,
+    GlobalHotkeyManager,
+    WM_HOTKEY,
+)
 from app.ui_preferences import UiPreferencesManager
 
 
@@ -51,6 +59,43 @@ class RaisingClient(BaseLLMClient):
         raise RuntimeError("simulated provider failure")
 
 
+class FakeHotkeyBackend:
+    def __init__(self, register_result=True):
+        self.register_result = register_result
+        self.register_calls = []
+        self.unregister_calls = []
+
+    def register(self, hotkey_id, modifiers, virtual_key):
+        self.register_calls.append((hotkey_id, modifiers, virtual_key))
+        return self.register_result
+
+    def unregister(self, hotkey_id):
+        self.unregister_calls.append(hotkey_id)
+
+
+class FakeNativeEventHost:
+    def __init__(self):
+        self.installed_filters = []
+        self.removed_filters = []
+
+    def installNativeEventFilter(self, event_filter):
+        self.installed_filters.append(event_filter)
+
+    def removeNativeEventFilter(self, event_filter):
+        self.removed_filters.append(event_filter)
+
+
+def build_fake_hotkey_manager(qapp, register_result=True):
+    backend = FakeHotkeyBackend(register_result=register_result)
+    event_host = FakeNativeEventHost()
+    manager = GlobalHotkeyManager(
+        qapp,
+        backend=backend,
+        event_host=event_host,
+    )
+    return manager, backend, event_host
+
+
 def wait_until(qapp, predicate, timeout_ms=2000):
     deadline = time.monotonic() + timeout_ms / 1000
     while time.monotonic() < deadline:
@@ -68,12 +113,14 @@ def build_controller(
     llm_client=None,
     llm_config=None,
     chat_history_manager=None,
+    global_hotkey_manager=None,
 ):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
     history_manager = chat_history_manager or ChatHistoryManager(
         tmp_path / "chat_history.json"
     )
+    hotkey_manager = global_hotkey_manager or build_fake_hotkey_manager(qapp)[0]
     test_llm_config = llm_config or LLMConfig()
     controller = AppController(
         qapp,
@@ -82,6 +129,7 @@ def build_controller(
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
         chat_history_manager=history_manager,
+        global_hotkey_manager=hotkey_manager,
         llm_client=llm_client,
         llm_config=test_llm_config,
     )
@@ -92,6 +140,7 @@ def test_controller_start_shows_pet_and_hides_main(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
     history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    hotkey_manager = build_fake_hotkey_manager(qapp)[0]
     controller = AppController(
         qapp,
         manager,
@@ -99,6 +148,7 @@ def test_controller_start_shows_pet_and_hides_main(qapp, tmp_path):
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
         chat_history_manager=history_manager,
+        global_hotkey_manager=hotkey_manager,
     )
 
     controller.start()
@@ -114,6 +164,7 @@ def test_controller_opens_chat_window_from_pet_request(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
     history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    hotkey_manager = build_fake_hotkey_manager(qapp)[0]
     controller = AppController(
         qapp,
         manager,
@@ -121,6 +172,7 @@ def test_controller_opens_chat_window_from_pet_request(qapp, tmp_path):
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
         chat_history_manager=history_manager,
+        global_hotkey_manager=hotkey_manager,
     )
 
     controller.desktop_pet_window.open_chat_requested.emit()
@@ -134,6 +186,7 @@ def test_profile_update_synchronizes_main_and_pet(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
     history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    hotkey_manager = build_fake_hotkey_manager(qapp)[0]
     controller = AppController(
         qapp,
         manager,
@@ -141,6 +194,7 @@ def test_profile_update_synchronizes_main_and_pet(qapp, tmp_path):
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
         chat_history_manager=history_manager,
+        global_hotkey_manager=hotkey_manager,
     )
     saved = manager.save_profile(
         {
@@ -170,6 +224,7 @@ def test_controller_opens_chat_from_main_window_request(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
     history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    hotkey_manager = build_fake_hotkey_manager(qapp)[0]
     controller = AppController(
         qapp,
         manager,
@@ -177,6 +232,7 @@ def test_controller_opens_chat_from_main_window_request(qapp, tmp_path):
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
         chat_history_manager=history_manager,
+        global_hotkey_manager=hotkey_manager,
     )
 
     controller.main_window.open_chat_requested.emit()
@@ -190,6 +246,7 @@ def test_controller_applies_updated_preferences_to_windows(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
     history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    hotkey_manager = build_fake_hotkey_manager(qapp)[0]
     controller = AppController(
         qapp,
         manager,
@@ -197,17 +254,20 @@ def test_controller_applies_updated_preferences_to_windows(qapp, tmp_path):
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
         chat_history_manager=history_manager,
+        global_hotkey_manager=hotkey_manager,
     )
     updated = {
         "background_type": "color",
         "background_color": "#112233",
         "background_image": "",
+        "reply_bubble_color": "purple",
     }
 
     controller.main_window.ui_preferences_updated.emit(updated)
 
     assert controller.main_window.background_widget.preferences == updated
     assert controller.chat_window.background_widget.preferences == updated
+    assert controller.desktop_pet_window.reply_bubble_theme_name == "purple"
     assert "#112233" in qapp.styleSheet()
 
 
@@ -994,3 +1054,262 @@ def test_controller_clear_request_clears_ui_runtime_and_local_history(
     assert history_manager.load() == []
     assert controller.chat_window.history_view.message_count == 0
     assert controller.chat_window.history_view.toPlainText() == ""
+
+
+def test_controller_start_registers_hotkey_and_keeps_quick_chat_hidden(
+    qapp,
+    tmp_path,
+):
+    hotkey_manager, backend, event_host = build_fake_hotkey_manager(qapp)
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(),
+        global_hotkey_manager=hotkey_manager,
+    )
+
+    controller.start()
+
+    assert len(backend.register_calls) == 1
+    assert len(event_host.installed_filters) == 1
+    assert not controller.quick_chat_window.isVisible()
+    controller.desktop_pet_window.hide()
+    hotkey_manager.unregister()
+
+
+def test_hotkey_activation_toggles_same_quick_chat_window(qapp, tmp_path):
+    hotkey_manager, _, _ = build_fake_hotkey_manager(qapp)
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(),
+        global_hotkey_manager=hotkey_manager,
+    )
+    original_window = controller.quick_chat_window
+    controller.start()
+
+    hotkey_manager.native_event_filter.dispatch_message(
+        WM_HOTKEY,
+        DEFAULT_HOTKEY_ID,
+    )
+    qapp.processEvents()
+    assert controller.quick_chat_window is original_window
+    assert controller.quick_chat_window.isVisible()
+
+    hotkey_manager.native_event_filter.dispatch_message(
+        WM_HOTKEY,
+        DEFAULT_HOTKEY_ID,
+    )
+    qapp.processEvents()
+    assert not controller.quick_chat_window.isVisible()
+    controller.desktop_pet_window.hide()
+    hotkey_manager.unregister()
+
+
+def test_quick_chat_submission_reuses_history_llm_and_full_chat_flow(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    client = RecordingClient(
+        LLMResponse("快捷回复", "fake", "test-model")
+    )
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        client,
+        chat_history_manager=history_manager,
+    )
+    bubbled = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "show_pet_bubble",
+        bubbled.append,
+    )
+    controller.quick_chat_window.show_and_focus()
+    controller.quick_chat_window.input_edit.setText("快捷问题")
+
+    QTest.keyClick(
+        controller.quick_chat_window.input_edit,
+        Qt.Key.Key_Return,
+    )
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+
+    assert len(client.calls) == 1
+    assert controller.quick_chat_window.isVisible()
+    assert controller.chat_window.history_view.toPlainText().splitlines() == [
+        "你：快捷问题",
+        "未命名：快捷回复",
+    ]
+    assert [
+        (message.role, message.content)
+        for message in history_manager.load()
+    ] == [
+        ("user", "快捷问题"),
+        ("assistant", "快捷回复"),
+    ]
+    assert bubbled == ["快捷回复"]
+
+
+def test_busy_request_allows_quick_chat_draft_but_blocks_second_send(
+    qapp,
+    tmp_path,
+):
+    client = BlockingClient()
+    hotkey_manager, _, _ = build_fake_hotkey_manager(qapp)
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        client,
+        global_hotkey_manager=hotkey_manager,
+    )
+    controller.start()
+    controller.chat_window.input_edit.setPlainText("第一条")
+    controller.chat_window.send_current_message()
+    wait_until(qapp, client.started.is_set)
+
+    hotkey_manager.native_event_filter.dispatch_message(
+        WM_HOTKEY,
+        DEFAULT_HOTKEY_ID,
+    )
+    qapp.processEvents()
+    controller.quick_chat_window.input_edit.setText("等待中的快捷草稿")
+    QTest.keyClick(
+        controller.quick_chat_window.input_edit,
+        Qt.Key.Key_Return,
+    )
+
+    assert controller.quick_chat_window.isVisible()
+    assert controller.quick_chat_window.input_edit.isEnabled()
+    assert not controller.quick_chat_window.send_button.isEnabled()
+    assert not controller.quick_chat_window.status_label.isHidden()
+    assert controller.quick_chat_window.input_edit.text() == "等待中的快捷草稿"
+    assert len(client.calls) == 1
+
+    client.release.set()
+    wait_until(
+        qapp,
+        lambda: controller.chat_window.send_button.isEnabled()
+        and controller.quick_chat_window.send_button.isEnabled(),
+    )
+    assert controller.quick_chat_window.input_edit.text() == "等待中的快捷草稿"
+    assert controller.quick_chat_window.status_label.isHidden()
+    controller.desktop_pet_window.hide()
+    hotkey_manager.unregister()
+
+
+def test_quick_chat_submission_stays_visible_through_busy_and_keeps_draft(
+    qapp,
+    tmp_path,
+):
+    client = BlockingClient()
+    controller, _ = build_controller(qapp, tmp_path, client)
+    window = controller.quick_chat_window
+    window.show_and_focus()
+    window.input_edit.setText("第一条快捷问题")
+
+    QTest.keyClick(window.input_edit, Qt.Key.Key_Return)
+    wait_until(qapp, client.started.is_set)
+
+    assert window.isVisible()
+    assert window.input_edit.text() == ""
+    assert window.input_edit.isEnabled()
+    assert not window.send_button.isEnabled()
+    assert not window.status_label.isHidden()
+
+    window.input_edit.setText("回复期间写的下一句")
+    QTest.keyClick(window.input_edit, Qt.Key.Key_Return)
+    assert len(client.calls) == 1
+
+    client.release.set()
+    wait_until(qapp, lambda: window.send_button.isEnabled())
+
+    assert window.isVisible()
+    assert window.status_label.isHidden()
+    assert window.input_edit.text() == "回复期间写的下一句"
+    assert window.input_edit.hasFocus()
+    window.close()
+
+
+def test_quick_chat_deepseek_error_does_not_persist_assistant_error(
+    qapp,
+    tmp_path,
+):
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    client = RecordingClient(
+        LLMResponse(
+            text="",
+            provider="deepseek",
+            model="test-model",
+            error="deepseek_timeout",
+        )
+    )
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        client,
+        chat_history_manager=history_manager,
+    )
+    controller.quick_chat_window.input_edit.setText("快捷失败问题")
+
+    controller.quick_chat_window.submit_current_message()
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+
+    assert [
+        (message.role, message.content)
+        for message in history_manager.load()
+    ] == [("user", "快捷失败问题")]
+    assert "连接不上 DeepSeek" in controller.chat_window.history_view.toPlainText()
+
+
+def test_profile_update_refreshes_quick_chat_name(qapp, tmp_path):
+    controller, manager = build_controller(qapp, tmp_path, RecordingClient())
+    saved = manager.save_profile({"pet_name": "小雨"})
+
+    controller.main_window._on_profile_saved(saved)
+
+    assert controller.quick_chat_window.title_label.text() == "小雨 Quick Chat"
+    assert controller.quick_chat_window.input_edit.placeholderText() == "问小雨点什么…"
+
+
+def test_hotkey_registration_failure_does_not_break_controller_start(
+    qapp,
+    tmp_path,
+):
+    hotkey_manager, backend, event_host = build_fake_hotkey_manager(
+        qapp,
+        register_result=False,
+    )
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(),
+        global_hotkey_manager=hotkey_manager,
+    )
+
+    controller.start()
+
+    assert len(backend.register_calls) == 1
+    assert event_host.installed_filters == []
+    assert controller.desktop_pet_window.isVisible()
+    assert not controller.quick_chat_window.isVisible()
+    controller.desktop_pet_window.hide()
+
+
+def test_application_shutdown_unregisters_hotkey(qapp, tmp_path):
+    hotkey_manager, backend, event_host = build_fake_hotkey_manager(qapp)
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(),
+        global_hotkey_manager=hotkey_manager,
+    )
+    controller.start()
+
+    qapp.aboutToQuit.emit()
+    qapp.processEvents()
+
+    assert backend.unregister_calls == [DEFAULT_HOTKEY_ID]
+    assert event_host.removed_filters == [hotkey_manager.native_event_filter]
+    controller.desktop_pet_window.hide()

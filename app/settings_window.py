@@ -75,6 +75,25 @@ class SettingsWindow(QDialog):
             str(self._ui_preferences["background_image"])
         )
         self.background_image_edit.setPlaceholderText("选择本地 PNG、JPG 或 WebP")
+        self.reply_bubble_color_combo = QComboBox()
+        for label, value in (
+            ("青绿色", "teal"),
+            ("蓝色", "blue"),
+            ("紫色", "purple"),
+            ("粉色", "pink"),
+            ("橙色", "orange"),
+            ("深黑", "dark"),
+        ):
+            self.reply_bubble_color_combo.addItem(label, value)
+        selected_bubble_color = str(
+            self._ui_preferences["reply_bubble_color"]
+        )
+        selected_bubble_index = self.reply_bubble_color_combo.findData(
+            selected_bubble_color
+        )
+        self.reply_bubble_color_combo.setCurrentIndex(
+            max(0, selected_bubble_index)
+        )
 
         color_button = QPushButton("选择颜色")
         color_button.clicked.connect(self._choose_background_color)
@@ -137,6 +156,7 @@ class SettingsWindow(QDialog):
         appearance_form.addRow("背景类型", self.background_type_combo)
         appearance_form.addRow("背景颜色", color_row)
         appearance_form.addRow("背景图片", image_row)
+        appearance_form.addRow("回复气泡颜色", self.reply_bubble_color_combo)
         appearance_layout.addLayout(appearance_form)
         appearance_layout.addWidget(self.reset_appearance_button)
 
@@ -207,6 +227,7 @@ class SettingsWindow(QDialog):
             "background_type": self.background_type_combo.currentData(),
             "background_color": self.background_color_edit.text(),
             "background_image": self.background_image_edit.text(),
+            "reply_bubble_color": self.reply_bubble_color_combo.currentData(),
         }
 
         try:
@@ -252,3 +273,8 @@ class SettingsWindow(QDialog):
             str(DEFAULT_UI_PREFERENCES["background_color"])
         )
         self.background_image_edit.clear()
+        self.reply_bubble_color_combo.setCurrentIndex(
+            self.reply_bubble_color_combo.findData(
+                DEFAULT_UI_PREFERENCES["reply_bubble_color"]
+            )
+        )

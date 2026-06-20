@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.theme import add_soft_shadow
+from app.theme import add_soft_shadow, resolve_reply_bubble_theme
 
 
 class PetNameBadge(QFrame):
@@ -185,12 +185,13 @@ class PetReplyBubble(QFrame):
         text: str | QWidget = "",
         parent: QWidget | None = None,
         display_duration_ms: int = DISPLAY_DURATION_MS,
+        theme_name: str = "teal",
     ) -> None:
         if isinstance(text, QWidget) and parent is None:
             parent = text
             text = ""
         flags = (
-            Qt.WindowType.ToolTip
+            Qt.WindowType.Tool
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
         )
@@ -198,17 +199,45 @@ class PetReplyBubble(QFrame):
         self.setObjectName("petReplyBubble")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.setFixedWidth(260)
-        add_soft_shadow(self, blur_radius=24, y_offset=6)
+        self.setFixedWidth(280)
 
-        self.message_label = QLabel()
-        self.message_label.setObjectName("replyMessageLabel")
+        self.theme_name, palette = resolve_reply_bubble_theme(theme_name)
+        self.setStyleSheet(
+            "QFrame#petReplyBubble {"
+            "background: transparent;"
+            "border: none;"
+            "}"
+            "QFrame#replyBubbleCard {"
+            f"background-color: {palette['background']};"
+            f"border: 1px solid {palette['border']};"
+            "border-radius: 18px;"
+            "}"
+            "QLabel#replyBubbleText {"
+            f"color: {palette['text']};"
+            "font-size: 15px;"
+            "font-weight: 500;"
+            "background: transparent;"
+            "border: none;"
+            "}"
+        )
+
+        self.card = QFrame(self)
+        self.card.setObjectName("replyBubbleCard")
+        self.card.setFixedWidth(260)
+        add_soft_shadow(self.card, blur_radius=20, y_offset=5)
+
+        self.message_label = QLabel(self.card)
+        self.message_label.setObjectName("replyBubbleText")
         self.message_label.setTextFormat(Qt.TextFormat.PlainText)
         self.message_label.setWordWrap(True)
 
+        card_layout = QVBoxLayout(self.card)
+        card_layout.setContentsMargins(16, 13, 16, 13)
+        card_layout.addWidget(self.message_label)
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 11, 14, 11)
-        layout.addWidget(self.message_label)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.addWidget(self.card)
 
         self._display_timer = QTimer(self)
         self._display_timer.setSingleShot(True)
@@ -230,6 +259,8 @@ class PetReplyBubble(QFrame):
         self.message_label.setText(display_text)
         self.message_label.adjustSize()
         self.message_label.updateGeometry()
+        self.card.adjustSize()
+        self.card.updateGeometry()
         self.adjustSize()
         self.updateGeometry()
         self.update()

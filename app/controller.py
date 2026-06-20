@@ -19,8 +19,10 @@ from ai.memory_manager import MemoryManager
 from ai.prompt_builder import PromptBuilder
 from app.chat_window import ChatWindow
 from app.desktop_pet import DesktopPetWindow
+from app.global_hotkey import GlobalHotkeyManager
 from app.llm_worker import LLMRequestTask
 from app.main_window import MainWindow
+from app.quick_chat_window import QuickChatWindow
 from app.theme import apply_app_theme
 from app.ui_preferences import UiPreferencesManager
 from config import CHAT_HISTORY_PATH, IDLE_IMAGE_PATH, PET_MANIFEST_PATH
@@ -42,6 +44,7 @@ class AppController(QObject):
         manifest_path: str | Path = PET_MANIFEST_PATH,
         ui_preferences_manager: UiPreferencesManager | None = None,
         chat_history_manager: ChatHistoryManager | None = None,
+        global_hotkey_manager: GlobalHotkeyManager | None = None,
         llm_client: BaseLLMClient | None = None,
         prompt_builder: PromptBuilder | None = None,
         llm_config: LLMConfig | None = None,
@@ -55,6 +58,9 @@ class AppController(QObject):
         )
         self.chat_history_manager = (
             chat_history_manager or ChatHistoryManager(CHAT_HISTORY_PATH)
+        )
+        self.global_hotkey_manager = (
+            global_hotkey_manager or GlobalHotkeyManager(application)
         )
         profile = self.memory_manager.load_profile()
         ui_preferences = self.ui_preferences_manager.load_preferences()
@@ -82,10 +88,12 @@ class AppController(QObject):
         self.chat_window.restore_messages(
             [(message.role, message.content) for message in persisted_history]
         )
+        self.quick_chat_window = QuickChatWindow(profile)
         self.desktop_pet_window = DesktopPetWindow(
             profile,
             image_path,
             manifest_path,
+            ui_preferences=ui_preferences,
         )
 
         self.main_window.profile_updated.connect(self._on_profile_updated)
@@ -109,13 +117,28 @@ class AppController(QObject):
         )
         self.desktop_pet_window.quit_requested.connect(self.application.quit)
         self.chat_window.message_submitted.connect(self._submit_chat_message)
+        self.quick_chat_window.message_submitted.connect(
+            self._submit_quick_chat_message
+        )
         self.chat_window.clear_history_requested.connect(
             self._clear_chat_history
+        )
+        self.global_hotkey_manager.activated.connect(self.toggle_quick_chat)
+        self.application.aboutToQuit.connect(
+            self.global_hotkey_manager.unregister
         )
 
     def start(self) -> None:
         self.main_window.hide()
+        self.quick_chat_window.hide()
         self.desktop_pet_window.show()
+        self.global_hotkey_manager.register()
+
+    def toggle_quick_chat(self) -> None:
+        if self.quick_chat_window.isVisible():
+            self.quick_chat_window.hide()
+            return
+        self.quick_chat_window.show_and_focus()
 
     def show_main_window(self) -> None:
         self.main_window.show()
@@ -126,29 +149,48 @@ class AppController(QObject):
         apply_app_theme(self.application, preferences)
         self.main_window.refresh_ui_preferences(preferences)
         self.chat_window.refresh_ui_preferences(preferences)
+        self.desktop_pet_window.refresh_ui_preferences(preferences)
 
     @Slot(object)
     def _on_profile_updated(self, profile: Mapping[str, Any]) -> None:
         self._profile = dict(profile)
         self.desktop_pet_window.refresh_profile(profile)
         self.chat_window.refresh_profile(profile)
+        self.quick_chat_window.refresh_profile(profile)
 
     @Slot(str)
     def _submit_chat_message(self, user_text: str) -> None:
-        if self._request_in_flight:
+        self.submit_user_message(user_text, source="chat_window")
+
+    @Slot(str)
+    def _submit_quick_chat_message(self, user_text: str) -> None:
+        self.submit_user_message(user_text, source="quick_chat")
+
+    def submit_user_message(
+        self,
+        user_text: str,
+        source: str = "chat_window",
+    ) -> None:
+        text = user_text.strip() if isinstance(user_text, str) else ""
+        if (
+            self._request_in_flight
+            or not text
+            or source not in {"chat_window", "quick_chat"}
+        ):
             return
 
-        self._request_in_flight = True
-        self.chat_window.set_request_in_flight(True)
+        if source == "quick_chat":
+            self.chat_window.append_user_message(text)
+        self._set_request_in_flight(True)
         messages = self.prompt_builder.build_messages(
             self._profile,
             self.conversation_history,
-            user_text,
+            text,
         )
         self.conversation_history.append(
-            LLMMessage(role="user", content=user_text)
+            LLMMessage(role="user", content=text)
         )
-        self.chat_history_manager.append_user_message(user_text)
+        self.chat_history_manager.append_user_message(text)
 
         task = LLMRequestTask(self.llm_client, messages)
         task.signals.succeeded.connect(self._on_llm_succeeded)
@@ -189,8 +231,15 @@ class AppController(QObject):
         self.chat_window.show_reply_error()
 
     def _clear_active_request(self) -> None:
-        self._request_in_flight = False
+        self._set_request_in_flight(False)
         self._active_llm_task = None
+
+    def _set_request_in_flight(self, in_flight: bool) -> None:
+        self._request_in_flight = bool(in_flight)
+        self.chat_window.set_request_in_flight(self._request_in_flight)
+        self.quick_chat_window.set_request_in_flight(
+            self._request_in_flight
+        )
 
     @Slot()
     def _clear_chat_history(self) -> None:

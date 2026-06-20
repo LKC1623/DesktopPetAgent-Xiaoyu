@@ -414,6 +414,48 @@ def test_show_pet_bubble_replaces_previous_message(qapp, tmp_path):
     window.hide()
 
 
+def test_new_reply_bubble_uses_latest_ui_preference_theme(qapp, tmp_path):
+    window = DesktopPetWindow(
+        DEFAULT_PROFILE,
+        tmp_path / "missing.png",
+        ui_preferences={"reply_bubble_color": "blue"},
+    )
+    window.show()
+
+    window.show_pet_bubble("蓝色回复")
+    qapp.processEvents()
+    first_bubble = window.reply_bubble
+    assert first_bubble is not None
+    assert first_bubble.theme_name == "blue"
+
+    window.refresh_ui_preferences({"reply_bubble_color": "purple"})
+    window.show_pet_bubble("紫色回复")
+    qapp.processEvents()
+
+    assert window.reply_bubble is not None
+    assert window.reply_bubble is not first_bubble
+    assert window.reply_bubble.theme_name == "purple"
+    window._destroy_reply_bubble()
+    window.hide()
+
+
+def test_invalid_reply_bubble_preference_falls_back_to_teal(qapp, tmp_path):
+    window = DesktopPetWindow(
+        DEFAULT_PROFILE,
+        tmp_path / "missing.png",
+        ui_preferences={"reply_bubble_color": "rainbow"},
+    )
+    window.show()
+
+    window.show_pet_bubble("安全回退")
+    qapp.processEvents()
+
+    assert window.reply_bubble is not None
+    assert window.reply_bubble.theme_name == "teal"
+    window._destroy_reply_bubble()
+    window.hide()
+
+
 def test_show_pet_bubble_keeps_only_latest_reply_bubble(qapp, tmp_path):
     window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
     window.show()

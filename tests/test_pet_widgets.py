@@ -1,6 +1,8 @@
+import pytest
+
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QFrame, QPushButton
 
 from ai.memory_manager import DEFAULT_PROFILE
 from app.pet_widgets import PetActionBubble, PetNameBadge, PetReplyBubble
@@ -80,11 +82,67 @@ def test_pet_widgets_use_shared_theme_roles_and_soft_shadow(qapp):
 
     assert badge.styleSheet() == ""
     assert bubble.styleSheet() == ""
-    assert reply_bubble.styleSheet() == ""
+    assert reply_bubble.styleSheet() != ""
     assert badge.graphicsEffect() is not None
     assert bubble.graphicsEffect() is not None
-    assert reply_bubble.graphicsEffect() is not None
+    assert reply_bubble.card.graphicsEffect() is not None
     assert bubble.chat_button.property("role") == "primary"
+
+
+def test_reply_bubble_defaults_to_high_contrast_teal_theme(qapp):
+    bubble = PetReplyBubble()
+
+    assert bubble.theme_name == "teal"
+    assert "QFrame#replyBubbleCard" in bubble.styleSheet()
+    assert "#0F766E" in bubble.styleSheet()
+    assert "#5EEAD4" in bubble.styleSheet()
+    assert "#F8FAFC" in bubble.styleSheet()
+
+
+@pytest.mark.parametrize(
+    ("theme_name", "background", "border"),
+    [
+        ("blue", "#1D4ED8", "#93C5FD"),
+        ("purple", "#6D28D9", "#C4B5FD"),
+        ("pink", "#BE185D", "#F9A8D4"),
+        ("orange", "#C2410C", "#FDBA74"),
+        ("dark", "#111827", "#64748B"),
+    ],
+)
+def test_reply_bubble_applies_allowlisted_theme(
+    qapp,
+    theme_name,
+    background,
+    border,
+):
+    bubble = PetReplyBubble(theme_name=theme_name)
+
+    assert bubble.theme_name == theme_name
+    assert background in bubble.styleSheet()
+    assert border in bubble.styleSheet()
+    assert "#F8FAFC" in bubble.styleSheet()
+
+
+def test_reply_bubble_invalid_theme_falls_back_to_teal(qapp):
+    bubble = PetReplyBubble(theme_name="rainbow")
+
+    assert bubble.theme_name == "teal"
+    assert "#0F766E" in bubble.styleSheet()
+
+
+def test_reply_bubble_uses_real_inner_card_for_text(qapp):
+    bubble = PetReplyBubble()
+    card = bubble.findChild(QFrame, "replyBubbleCard")
+
+    assert card is bubble.card
+    assert card.parentWidget() is bubble
+    assert bubble.message_label.objectName() == "replyBubbleText"
+    assert bubble.message_label.parentWidget() is card
+    assert bubble.windowFlags() & Qt.WindowType.Tool
+    assert bubble.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    assert not card.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    assert "background-color:" in bubble.styleSheet()
+    assert "border:" in bubble.styleSheet()
 
 
 def test_reply_bubble_displays_plain_text_without_buttons(qapp):

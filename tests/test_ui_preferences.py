@@ -16,6 +16,7 @@ def test_missing_preferences_are_created_with_defaults(tmp_path):
     assert json.loads(preferences_path.read_text(encoding="utf-8")) == (
         DEFAULT_UI_PREFERENCES
     )
+    assert preferences["reply_bubble_color"] == "teal"
 
 
 def test_invalid_fields_fall_back_and_unknown_fields_are_preserved(tmp_path):
@@ -26,6 +27,7 @@ def test_invalid_fields_fall_back_and_unknown_fields_are_preserved(tmp_path):
                 "background_type": "unsupported",
                 "background_color": "red",
                 "background_image": 123,
+                "reply_bubble_color": "rainbow",
                 "future_flag": True,
             }
         ),
@@ -37,7 +39,17 @@ def test_invalid_fields_fall_back_and_unknown_fields_are_preserved(tmp_path):
     assert preferences["background_type"] == "color"
     assert preferences["background_color"] == "#0F172A"
     assert preferences["background_image"] == ""
+    assert preferences["reply_bubble_color"] == "teal"
     assert preferences["future_flag"] is True
+
+
+def test_valid_reply_bubble_color_is_preserved(tmp_path):
+    manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
+
+    saved = manager.save_preferences({"reply_bubble_color": "purple"})
+
+    assert saved["reply_bubble_color"] == "purple"
+    assert manager.load_preferences()["reply_bubble_color"] == "purple"
 
 
 def test_save_preferences_merges_and_persists_color(tmp_path):

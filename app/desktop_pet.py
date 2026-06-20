@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QLabel, QMenu, QVBoxLayout, QWidget
 
 from app.pet_animation import PetAnimationPlayer
 from app.pet_widgets import PetActionBubble, PetNameBadge, PetReplyBubble
+from app.theme import resolve_reply_bubble_theme
 from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
 
 
@@ -40,6 +41,7 @@ class DesktopPetWindow(QWidget):
         manifest_path: str | Path = PET_MANIFEST_PATH,
         blink_interval_provider: Callable[[], int] | None = None,
         parent: QWidget | None = None,
+        ui_preferences: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("desktopPetWindow")
@@ -48,6 +50,8 @@ class DesktopPetWindow(QWidget):
         self._press_global_position: QPoint | None = None
         self._window_position_at_press: QPoint | None = None
         self._dragging = False
+        self.reply_bubble_theme_name = "teal"
+        self.refresh_ui_preferences(ui_preferences or {})
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -132,6 +136,14 @@ class DesktopPetWindow(QWidget):
             self.action_bubble.update_profile(self._profile)
         self._position_name_badge()
 
+    def refresh_ui_preferences(
+        self,
+        preferences: Mapping[str, Any],
+    ) -> None:
+        self.reply_bubble_theme_name, _ = resolve_reply_bubble_theme(
+            preferences.get("reply_bubble_color")
+        )
+
     def play_pet_animation(self, animation_name: str) -> bool:
         if animation_name not in self.ALLOWED_ANIMATIONS:
             return False
@@ -147,7 +159,11 @@ class DesktopPetWindow(QWidget):
         screen = self.screen() or QGuiApplication.primaryScreen()
         if screen is None:
             return
-        bubble = PetReplyBubble(text, parent=self)
+        bubble = PetReplyBubble(
+            text,
+            parent=self,
+            theme_name=self.reply_bubble_theme_name,
+        )
         if not bubble.message_label.text():
             bubble.deleteLater()
             return

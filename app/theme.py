@@ -23,6 +23,50 @@ TEXT = "#F8FAFC"
 TEXT_MUTED = "#94A3B8"
 DANGER = "#F87171"
 
+REPLY_BUBBLE_THEMES: dict[str, dict[str, str]] = {
+    "teal": {
+        "background": "#0F766E",
+        "border": "#5EEAD4",
+        "text": "#F8FAFC",
+    },
+    "blue": {
+        "background": "#1D4ED8",
+        "border": "#93C5FD",
+        "text": "#F8FAFC",
+    },
+    "purple": {
+        "background": "#6D28D9",
+        "border": "#C4B5FD",
+        "text": "#F8FAFC",
+    },
+    "pink": {
+        "background": "#BE185D",
+        "border": "#F9A8D4",
+        "text": "#F8FAFC",
+    },
+    "orange": {
+        "background": "#C2410C",
+        "border": "#FDBA74",
+        "text": "#F8FAFC",
+    },
+    "dark": {
+        "background": "#111827",
+        "border": "#64748B",
+        "text": "#F8FAFC",
+    },
+}
+
+
+def resolve_reply_bubble_theme(
+    theme_name: object,
+) -> tuple[str, dict[str, str]]:
+    normalized = (
+        theme_name
+        if isinstance(theme_name, str) and theme_name in REPLY_BUBBLE_THEMES
+        else "teal"
+    )
+    return normalized, dict(REPLY_BUBBLE_THEMES[normalized])
+
 
 def build_stylesheet(preferences: Mapping[str, Any] | None = None) -> str:
     background = _valid_background_color(preferences or {})
@@ -190,13 +234,20 @@ QFrame#petActionBubble QPushButton {{
     border-radius: 8px;
 }}
 QFrame#petReplyBubble {{
-    background-color: rgba(15, 23, 42, 242);
-    border: 1px solid rgba(45, 212, 191, 0.42);
-    border-radius: 14px;
+    background: transparent;
+    border: none;
 }}
-QFrame#petReplyBubble QLabel#replyMessageLabel {{
+QFrame#petReplyBubble QFrame#replyBubbleCard {{
+    background-color: #0F766E;
+    border: 1px solid #5EEAD4;
+    border-radius: 18px;
+}}
+QFrame#petReplyBubble QLabel#replyBubbleText {{
     color: {TEXT};
-    font-size: 12px;
+    font-size: 15px;
+    font-weight: 500;
+    background: transparent;
+    border: none;
 }}
 QFrame#petNameBadge {{
     background-color: rgba(15, 23, 42, 232);
@@ -210,6 +261,35 @@ QFrame#petNameBadge QLabel {{
 QLabel#statusDot {{
     background-color: {PRIMARY};
     border-radius: 4px;
+}}
+QWidget#quickChatWindow {{
+    background: transparent;
+}}
+QFrame#quickChatCard {{
+    background-color: rgba(15, 23, 42, 248);
+    border: 1px solid rgba(148, 163, 184, 0.26);
+    border-radius: 17px;
+}}
+QLabel#quickChatTitle {{
+    color: {TEXT};
+    font-size: 13px;
+    font-weight: 700;
+}}
+QLabel#quickChatStatus {{
+    color: {PRIMARY};
+    font-size: 11px;
+    font-weight: 600;
+}}
+QLineEdit#quickChatInput {{
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: 11px;
+    font-size: 14px;
+}}
+QPushButton#quickChatSendButton {{
+    min-height: 44px;
+    border-radius: 11px;
+    padding: 0 18px;
 }}
 QWidget#desktopPetWindow, QLabel#petImageLabel {{
     background: transparent;
