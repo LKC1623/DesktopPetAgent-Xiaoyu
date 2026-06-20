@@ -15,7 +15,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QLabel, QMenu, QVBoxLayout, QWidget
 
 from app.pet_animation import PetAnimationPlayer
-from app.pet_widgets import PetActionBubble, PetNameBadge
+from app.pet_widgets import PetActionBubble, PetNameBadge, PetReplyBubble
 from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
 
 
@@ -31,6 +31,7 @@ class DesktopPetWindow(QWidget):
     MAX_IMAGE_HEIGHT = 180
     PLACEHOLDER_SIZE = 180
     DRAG_THRESHOLD = 6
+    ALLOWED_ANIMATIONS = frozenset({"idle", "blink", "wave"})
 
     def __init__(
         self,
@@ -69,14 +70,10 @@ class DesktopPetWindow(QWidget):
 
         self.name_badge = PetNameBadge(profile, self)
         self.name_badge.hide()
-        self.action_bubble = PetActionBubble(profile, self)
-        self.action_bubble.chat_requested.connect(self.open_chat_requested.emit)
-        self.action_bubble.settings_requested.connect(
-            self.open_settings_requested.emit
-        )
-        self.action_bubble.show_main_requested.connect(
-            self.show_main_window_requested.emit
-        )
+        self.action_bubble: PetActionBubble | None = None
+        self.action_bubble = self._create_action_bubble()
+        self.action_bubble.hide()
+        self.reply_bubble: PetReplyBubble | None = None
 
         self.animation_player = PetAnimationPlayer(
             manifest_path,
@@ -131,8 +128,118 @@ class DesktopPetWindow(QWidget):
         self.setToolTip(tooltip)
         self.image_label.setToolTip(tooltip)
         self.name_badge.update_profile(self._profile)
-        self.action_bubble.update_profile(self._profile)
+        if self.action_bubble is not None:
+            self.action_bubble.update_profile(self._profile)
         self._position_name_badge()
+
+    def play_pet_animation(self, animation_name: str) -> bool:
+        if animation_name not in self.ALLOWED_ANIMATIONS:
+            return False
+        if not self.animation_player.is_available:
+            return False
+        return self.animation_player.play(animation_name)
+
+    def show_pet_bubble(self, text: str) -> None:
+        self._destroy_reply_bubble()
+        self._destroy_action_bubble()
+        if not self.isVisible():
+            return
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        bubble = PetReplyBubble(text, parent=self)
+        if not bubble.message_label.text():
+            bubble.deleteLater()
+            return
+        self.reply_bubble = bubble
+        bubble.show_near(self.frameGeometry(), screen.availableGeometry())
+        bubble.start_auto_hide(
+            PetReplyBubble.DISPLAY_DURATION_MS,
+            on_hidden=lambda current=bubble: self._clear_reply_bubble_if_current(
+                current
+            ),
+        )
+
+    def show_action_bubble(self) -> None:
+        self._destroy_action_bubble()
+        self._destroy_reply_bubble()
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        self.action_bubble = self._create_action_bubble()
+        self.action_bubble.show_near(
+            self.frameGeometry(),
+            screen.availableGeometry(),
+        )
+        self.action_bubble.raise_()
+        self.action_bubble.update()
+        self.action_bubble.repaint()
+
+    def _destroy_reply_bubble(self) -> None:
+        bubble = self.reply_bubble
+        if bubble is None:
+            return
+        bubble.stop_auto_hide()
+        bubble.hide()
+        bubble.close()
+        bubble.deleteLater()
+        self.reply_bubble = None
+
+    def _clear_reply_bubble_if_current(self, bubble: PetReplyBubble) -> None:
+        if self.reply_bubble is not bubble:
+            return
+        bubble.stop_auto_hide()
+        bubble.hide()
+        bubble.close()
+        bubble.deleteLater()
+        self.reply_bubble = None
+
+    def _create_action_bubble(self) -> PetActionBubble:
+        bubble = PetActionBubble(self._profile, parent=self)
+        self._connect_action_bubble_signals(bubble)
+        return bubble
+
+    def _connect_action_bubble_signals(self, bubble: PetActionBubble) -> None:
+        bubble.chat_requested.connect(self._handle_action_chat_requested)
+        bubble.settings_requested.connect(self._handle_action_settings_requested)
+        bubble.show_main_requested.connect(self._handle_action_show_main_requested)
+
+    def _disconnect_action_bubble_signals(self, bubble: PetActionBubble) -> None:
+        for signal, slot in (
+            (bubble.chat_requested, self._handle_action_chat_requested),
+            (bubble.settings_requested, self._handle_action_settings_requested),
+            (bubble.show_main_requested, self._handle_action_show_main_requested),
+        ):
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+
+    def _destroy_action_bubble(self) -> None:
+        bubble = self.action_bubble
+        if bubble is None:
+            return
+        self._disconnect_action_bubble_signals(bubble)
+        bubble.hide()
+        bubble.close()
+        bubble.deleteLater()
+        self.action_bubble = None
+
+    def _destroy_all_bubbles(self) -> None:
+        self._destroy_reply_bubble()
+        self._destroy_action_bubble()
+
+    def _handle_action_chat_requested(self) -> None:
+        self._destroy_action_bubble()
+        self.open_chat_requested.emit()
+
+    def _handle_action_settings_requested(self) -> None:
+        self._destroy_action_bubble()
+        self.open_settings_requested.emit()
+
+    def _handle_action_show_main_requested(self) -> None:
+        self._destroy_action_bubble()
+        self.show_main_window_requested.emit()
 
     def _position_name_badge(self) -> None:
         if not hasattr(self, "name_badge"):
@@ -191,7 +298,8 @@ class DesktopPetWindow(QWidget):
             if delta.x() ** 2 + delta.y() ** 2 > self.DRAG_THRESHOLD**2:
                 self._dragging = True
             if self._dragging:
-                self.action_bubble.hide()
+                self._destroy_action_bubble()
+                self._destroy_reply_bubble()
                 self.move(self._window_position_at_press + delta)
             event.accept()
             return
@@ -209,17 +317,8 @@ class DesktopPetWindow(QWidget):
         super().mouseReleaseEvent(event)
 
     def _handle_light_tap(self) -> None:
-        if self.animation_player.is_available:
-            self.animation_player.play("wave")
-        if self.action_bubble.isVisible():
-            self.action_bubble.hide()
-            return
-        screen = self.screen() or QGuiApplication.primaryScreen()
-        if screen is not None:
-            self.action_bubble.show_near(
-                self.frameGeometry(),
-                screen.availableGeometry(),
-            )
+        self.play_pet_animation("wave")
+        self.show_action_bubble()
 
     def enterEvent(self, event: QEnterEvent) -> None:
         self.name_badge.show()

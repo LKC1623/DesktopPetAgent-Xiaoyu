@@ -5,11 +5,13 @@ import pytest
 from ai.llm_config import LLMConfig, load_llm_config
 
 
-def test_llm_config_defaults_to_fake_provider(monkeypatch):
-    monkeypatch.delenv("LLM_PROVIDER", raising=False)
-    monkeypatch.delenv("LLM_MODEL", raising=False)
+def test_llm_config_defaults_to_fake_provider(tmp_path):
+    config = load_llm_config(
+        env_path=tmp_path / "missing.env",
+        environ={},
+    )
 
-    assert load_llm_config() == LLMConfig()
+    assert config == LLMConfig()
 
 
 def test_llm_config_reads_fake_values_from_environment():

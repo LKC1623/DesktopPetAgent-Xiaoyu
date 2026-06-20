@@ -49,3 +49,46 @@ def test_prompt_builder_does_not_mutate_runtime_history():
     PromptBuilder().build_messages(DEFAULT_PROFILE, history, "新消息")
 
     assert history == [LLMMessage(role="user", content="已有消息")]
+
+
+def test_prompt_builder_requires_safe_structured_json_output():
+    messages = PromptBuilder().build_messages(DEFAULT_PROFILE, [], "你好")
+
+    system_prompt = messages[0].content
+    for field_name in ("reply", "emotion", "animation", "bubble"):
+        assert field_name in system_prompt
+    for emotion in (
+        "neutral",
+        "happy",
+        "thinking",
+        "gentle",
+        "confused",
+        "error",
+    ):
+        assert emotion in system_prompt
+    for animation in ("idle", "blink", "wave"):
+        assert animation in system_prompt
+    assert "只输出一个 JSON 对象" in system_prompt
+    assert "自然中文" in system_prompt
+    assert "不要输出 Markdown 代码块" in system_prompt
+
+
+def test_prompt_builder_requires_bubble_on_every_reply_and_guides_usage():
+    messages = PromptBuilder().build_messages(DEFAULT_PROFILE, [], "继续")
+
+    system_prompt = messages[0].content
+    assert "每次回复都必须包含 bubble" in system_prompt
+    assert "普通短回复推荐 bubble=true" in system_prompt
+    assert "长回复或复杂说明可以 bubble=false" in system_prompt
+
+
+def test_prompt_builder_rejects_loose_key_value_response_format():
+    messages = PromptBuilder().build_messages(DEFAULT_PROFILE, [], "继续")
+
+    system_prompt = messages[0].content
+    assert "必须使用 {} 包裹" in system_prompt
+    assert "必须使用双引号" in system_prompt
+    assert "不要输出 reply xxx" in system_prompt
+    assert "不要输出 emotion xxx" in system_prompt
+    assert "不要输出 animation xxx" in system_prompt
+    assert "不要输出 bubble xxx" in system_prompt

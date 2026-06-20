@@ -25,7 +25,7 @@ def build_messages(user_text: str) -> list[LLMMessage]:
 
 
 @pytest.mark.parametrize(
-    ("user_text", "expected"),
+    ("user_text", "expected_reply"),
     [
         ("你好", "你好呀，航。"),
         ("设置在哪里", "可以从我的气泡或者右键菜单打开设置。"),
@@ -36,14 +36,26 @@ def build_messages(user_text: str) -> list[LLMMessage]:
         ),
     ],
 )
-def test_fake_llm_client_returns_existing_mock_rules(user_text, expected):
+def test_fake_llm_client_returns_existing_mock_rules(
+    user_text,
+    expected_reply,
+):
     response = FakeLLMClient().generate_reply(build_messages(user_text))
 
-    assert response == LLMResponse(
-        text=expected,
-        provider="fake",
-        model="fake-local",
-    )
+    payload = json.loads(response.text)
+    assert payload["reply"] == expected_reply
+    assert payload["emotion"] in {
+        "neutral",
+        "happy",
+        "thinking",
+        "gentle",
+        "confused",
+        "error",
+    }
+    assert payload["animation"] in {"idle", "blink", "wave"}
+    assert type(payload["bubble"]) is bool
+    assert response.provider == "fake"
+    assert response.model == "fake-local"
 
 
 def test_fake_llm_client_uses_safe_identity_defaults():
@@ -51,7 +63,9 @@ def test_fake_llm_client_uses_safe_identity_defaults():
         [LLMMessage(role="user", content="你是谁")]
     )
 
-    assert response.text == "我是未命名，你的桌面智能陪伴体。"
+    assert json.loads(response.text)["reply"] == (
+        "我是未命名，你的桌面智能陪伴体。"
+    )
 
 
 def test_fake_llm_client_uses_last_user_message():
@@ -63,7 +77,20 @@ def test_fake_llm_client_uses_last_user_message():
         ]
     )
 
-    assert response.text == "可以从我的气泡或者右键菜单打开设置。"
+    assert json.loads(response.text)["reply"] == (
+        "可以从我的气泡或者右键菜单打开设置。"
+    )
+
+
+def test_fake_llm_client_hello_returns_visible_happy_feedback():
+    response = FakeLLMClient().generate_reply(build_messages("你好小雨"))
+
+    assert json.loads(response.text) == {
+        "reply": "你好呀，航。",
+        "emotion": "happy",
+        "animation": "wave",
+        "bubble": True,
+    }
 
 
 def test_llm_message_rejects_unsupported_role():

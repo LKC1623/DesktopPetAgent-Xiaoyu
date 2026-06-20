@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal
@@ -51,18 +52,39 @@ class FakeLLMClient(BaseLLMClient):
 
         if "你好" in user_text:
             text = f"你好呀，{user_name}。"
+            emotion = "happy"
+            animation = "wave"
+            bubble = True
         elif "设置" in user_text:
             text = "可以从我的气泡或者右键菜单打开设置。"
+            emotion = "neutral"
+            animation = "idle"
+            bubble = False
         elif "你是谁" in user_text:
             text = f"我是{pet_name}，你的桌面智能陪伴体。"
+            emotion = "gentle"
+            animation = "blink"
+            bubble = True
         else:
             text = (
                 f"我收到啦，{user_name}。"
                 "真正的大模型对话会在后续版本接入。"
             )
+            emotion = "neutral"
+            animation = "idle"
+            bubble = False
 
         return LLMResponse(
-            text=text,
+            text=json.dumps(
+                {
+                    "reply": text,
+                    "emotion": emotion,
+                    "animation": animation,
+                    "bubble": bubble,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
             provider=self.provider,
             model=self.model,
         )

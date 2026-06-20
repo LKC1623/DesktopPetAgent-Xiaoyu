@@ -247,7 +247,7 @@ def test_left_mouse_events_move_window(qapp, tmp_path):
     window.mouseReleaseEvent(release)
 
     assert window.pos() == QPoint(140, 150)
-    assert not window.action_bubble.isVisible()
+    assert window.action_bubble is None or not window.action_bubble.isVisible()
 
 
 def test_light_tap_plays_wave_and_toggles_action_bubble(qapp, tmp_path):
@@ -282,9 +282,13 @@ def test_light_tap_plays_wave_and_toggles_action_bubble(qapp, tmp_path):
     assert window.animation_player.current_animation == "wave"
     assert window.action_bubble.isVisible()
 
+    first_bubble = window.action_bubble
     window.mousePressEvent(press)
     window.mouseReleaseEvent(release)
-    assert not window.action_bubble.isVisible()
+    assert window.action_bubble is not None
+    assert window.action_bubble is not first_bubble
+    assert window.action_bubble.isVisible()
+    assert not first_bubble.isVisible()
     window.animation_player.stop()
 
 
@@ -326,8 +330,257 @@ def test_action_bubble_buttons_forward_window_requests(qapp, tmp_path):
     window.open_settings_requested.connect(lambda: emitted.append("settings"))
     window.show_main_window_requested.connect(lambda: emitted.append("show"))
 
+    window.show()
+    window.show_action_bubble()
+    assert window.action_bubble is not None
     window.action_bubble.chat_button.click()
+    window.show_action_bubble()
+    assert window.action_bubble is not None
     window.action_bubble.settings_button.click()
+    window.show_action_bubble()
+    assert window.action_bubble is not None
     window.action_bubble.show_main_button.click()
 
     assert emitted == ["chat", "settings", "show"]
+
+
+def test_play_pet_animation_allows_only_existing_safe_names(qapp, tmp_path):
+    manifest_path = create_test_manifest(tmp_path / "pet")
+    window = DesktopPetWindow(
+        DEFAULT_PROFILE,
+        tmp_path / "missing.png",
+        manifest_path,
+        blink_interval_provider=lambda: 999_999,
+    )
+
+    assert window.play_pet_animation("wave") is True
+    assert window.animation_player.current_animation == "wave"
+    assert window.play_pet_animation("dance") is False
+    assert window.play_pet_animation("../wave") is False
+    assert window.animation_player.current_animation == "wave"
+    window.animation_player.stop()
+
+
+def test_play_pet_animation_returns_false_without_animation_assets(
+    qapp,
+    tmp_path,
+):
+    window = DesktopPetWindow(
+        DEFAULT_PROFILE,
+        tmp_path / "missing.png",
+        tmp_path / "missing-manifest.json",
+    )
+
+    assert window.play_pet_animation("wave") is False
+
+
+def test_show_pet_bubble_hides_action_bubble_and_truncates(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+    window.show_action_bubble()
+    qapp.processEvents()
+    assert window.action_bubble is not None
+    assert window.action_bubble.isVisible()
+
+    window.show_pet_bubble("雨" * 81)
+    qapp.processEvents()
+
+    assert window.action_bubble is None
+    assert window.reply_bubble.isVisible()
+    assert window.reply_bubble.message_label.text() == ("雨" * 80) + "…"
+    window.reply_bubble.hide()
+    window.hide()
+
+
+def test_show_pet_bubble_replaces_previous_message(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+
+    window.show_pet_bubble("第一条回复")
+    qapp.processEvents()
+    first_bubble = window.reply_bubble
+    assert first_bubble is not None
+    assert window.reply_bubble.message_label.text() == "第一条回复"
+
+    window.show_pet_bubble("第二条回复")
+    qapp.processEvents()
+    second_bubble = window.reply_bubble
+
+    assert second_bubble is not None
+    assert second_bubble is not first_bubble
+    assert second_bubble.message_label.text() == "第二条回复"
+    assert "第一条回复" not in second_bubble.message_label.text()
+    window._destroy_reply_bubble()
+    window.hide()
+
+
+def test_show_pet_bubble_keeps_only_latest_reply_bubble(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+    bubbles = []
+
+    for text in ("第一条", "第二条", "第三条"):
+        previous = window.reply_bubble
+        window.show_pet_bubble(text)
+        qapp.processEvents()
+        assert window.reply_bubble is not None
+        assert window.reply_bubble is not previous
+        bubbles.append(window.reply_bubble)
+
+    assert len({id(bubble) for bubble in bubbles}) == 3
+    assert window.reply_bubble is bubbles[-1]
+    assert window.reply_bubble.message_label.text() == "第三条"
+    assert window.reply_bubble.isVisible()
+    assert not bubbles[0].isVisible()
+    assert not bubbles[1].isVisible()
+    window._destroy_reply_bubble()
+    window.hide()
+
+
+def test_old_reply_bubble_timeout_cannot_clear_new_reply_bubble(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+
+    window.show_pet_bubble("第一条")
+    qapp.processEvents()
+    first_bubble = window.reply_bubble
+    window.show_pet_bubble("第二条")
+    qapp.processEvents()
+    second_bubble = window.reply_bubble
+
+    assert first_bubble is not None
+    assert second_bubble is not None
+    assert second_bubble is not first_bubble
+
+    window._clear_reply_bubble_if_current(first_bubble)
+    qapp.processEvents()
+
+    assert window.reply_bubble is second_bubble
+    assert second_bubble.isVisible()
+    assert second_bubble.message_label.text() == "第二条"
+    window._destroy_reply_bubble()
+    window.hide()
+
+
+def test_light_tap_hides_reply_bubble_before_showing_action_bubble(
+    qapp,
+    tmp_path,
+):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+    window.show_pet_bubble("短回复")
+    qapp.processEvents()
+    assert window.reply_bubble.isVisible()
+
+    window._handle_light_tap()
+    qapp.processEvents()
+
+    assert window.reply_bubble is None or not window.reply_bubble.isVisible()
+    assert window.action_bubble is not None
+    assert window.action_bubble.isVisible()
+    window.action_bubble.hide()
+    window.hide()
+
+
+def test_show_action_bubble_restores_visibility_after_reply_bubble(
+    qapp,
+    tmp_path,
+):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+    window.show_pet_bubble("短回复")
+    qapp.processEvents()
+    assert window.reply_bubble.isVisible()
+
+    window.show_action_bubble()
+    qapp.processEvents()
+
+    assert window.reply_bubble is None or not window.reply_bubble.isVisible()
+    assert window.action_bubble is not None
+    assert window.action_bubble.isVisible()
+    assert window.action_bubble.greeting_label.isVisible()
+    assert window.action_bubble.relationship_label.isVisible()
+    assert window.action_bubble.chat_button.isVisible()
+    assert window.action_bubble.settings_button.isVisible()
+    assert window.action_bubble.show_main_button.isVisible()
+    window.action_bubble.hide()
+    window.hide()
+
+
+def test_action_bubble_survives_repeated_show_hide_cycles(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+    bubbles = []
+
+    for _ in range(3):
+        window.show_action_bubble()
+        qapp.processEvents()
+        assert window.action_bubble is not None
+        bubbles.append(window.action_bubble)
+        assert window.action_bubble.isVisible()
+        assert window.action_bubble.chat_button.isVisible()
+        assert window.action_bubble.settings_button.isVisible()
+        assert window.action_bubble.show_main_button.isVisible()
+        window._destroy_action_bubble()
+        qapp.processEvents()
+
+    assert len({id(bubble) for bubble in bubbles}) == 3
+    assert window.action_bubble is None
+    window.hide()
+
+
+def test_show_action_bubble_rebuilds_instance_each_time(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+
+    window.show_action_bubble()
+    qapp.processEvents()
+    first_bubble = window.action_bubble
+
+    assert first_bubble is not None
+    assert first_bubble.isVisible()
+    assert first_bubble.chat_button.isVisible()
+    assert first_bubble.settings_button.isVisible()
+    assert first_bubble.show_main_button.isVisible()
+
+    window._destroy_action_bubble()
+    qapp.processEvents()
+    assert window.action_bubble is None
+    assert not first_bubble.isVisible()
+
+    window.show_action_bubble()
+    qapp.processEvents()
+    second_bubble = window.action_bubble
+
+    assert second_bubble is not None
+    assert second_bubble is not first_bubble
+    assert second_bubble.isVisible()
+    assert second_bubble.greeting_label.isVisible()
+    assert second_bubble.relationship_label.isVisible()
+    assert second_bubble.chat_button.isVisible()
+    assert second_bubble.settings_button.isVisible()
+    assert second_bubble.show_main_button.isVisible()
+    window._destroy_action_bubble()
+    window.hide()
+
+
+def test_show_action_bubble_rebuilds_when_called_repeatedly(qapp, tmp_path):
+    window = DesktopPetWindow(DEFAULT_PROFILE, tmp_path / "missing.png")
+    window.show()
+    bubbles = []
+
+    for _ in range(3):
+        previous = window.action_bubble
+        window.show_action_bubble()
+        qapp.processEvents()
+        assert window.action_bubble is not None
+        assert window.action_bubble is not previous
+        assert window.action_bubble.isVisible()
+        assert window.action_bubble.chat_button.isVisible()
+        bubbles.append(window.action_bubble)
+
+    assert len({id(bubble) for bubble in bubbles}) == 3
+    assert window.action_bubble is bubbles[-1]
+    assert window.action_bubble.isVisible()
+    window._destroy_action_bubble()
+    window.hide()

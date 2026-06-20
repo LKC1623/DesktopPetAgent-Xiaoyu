@@ -1,5 +1,6 @@
 import threading
 import time
+import json
 
 from ai.llm_client import (
     BaseLLMClient,
@@ -63,6 +64,7 @@ def wait_until(qapp, predicate, timeout_ms=2000):
 def build_controller(qapp, tmp_path, llm_client=None, llm_config=None):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
+    test_llm_config = llm_config or LLMConfig()
     controller = AppController(
         qapp,
         manager,
@@ -70,7 +72,7 @@ def build_controller(qapp, tmp_path, llm_client=None, llm_config=None):
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
         llm_client=llm_client,
-        llm_config=llm_config,
+        llm_config=test_llm_config,
     )
     return controller, manager
 
@@ -334,7 +336,11 @@ def test_controller_uses_factory_when_deepseek_configured(qapp, tmp_path):
     assert controller.llm_client.model == "deepseek-test"
 
 
-def test_deepseek_error_response_uses_specific_friendly_message(qapp, tmp_path):
+def test_deepseek_error_response_uses_specific_friendly_message(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
     client = RecordingClient(
         LLMResponse(
             text="",
@@ -344,6 +350,12 @@ def test_deepseek_error_response_uses_specific_friendly_message(qapp, tmp_path):
         )
     )
     controller, _ = build_controller(qapp, tmp_path, llm_client=client)
+    bubbled = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "show_pet_bubble",
+        bubbled.append,
+    )
     controller.chat_window.input_edit.setPlainText("测试 DeepSeek")
 
     controller.chat_window.send_current_message()
@@ -355,6 +367,7 @@ def test_deepseek_error_response_uses_specific_friendly_message(qapp, tmp_path):
         in history
     )
     assert "deepseek_timeout" not in history
+    assert bubbled == []
 
 
 def test_deepseek_worker_exception_uses_specific_friendly_message(qapp, tmp_path):
@@ -374,3 +387,428 @@ def test_deepseek_worker_exception_uses_specific_friendly_message(qapp, tmp_path
         "我这边暂时连接不上 DeepSeek，可以检查一下 API Key、网络或模型配置。"
         in controller.chat_window.history_view.toPlainText()
     )
+
+
+def test_controller_parses_structured_reply_and_coordinates_pet_feedback(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
+    full_reply = "完整回复" * 25
+    response_text = json.dumps(
+        {
+            "reply": full_reply,
+            "emotion": "happy",
+            "animation": "wave",
+            "bubble": True,
+        },
+        ensure_ascii=False,
+    )
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(
+            LLMResponse(response_text, "fake", "test-model")
+        ),
+    )
+    played = []
+    bubbled = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "play_pet_animation",
+        lambda name: played.append(name) or True,
+    )
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "show_pet_bubble",
+        bubbled.append,
+    )
+    controller.chat_window.input_edit.setPlainText("你好小雨")
+
+    controller.chat_window.send_current_message()
+
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+    history_text = controller.chat_window.history_view.toPlainText()
+    assert full_reply in history_text
+    assert response_text not in history_text
+    assert controller.conversation_history[-1] == LLMMessage(
+        role="assistant",
+        content=full_reply,
+    )
+    assert played == ["wave"]
+    assert bubbled == [full_reply]
+
+
+def test_controller_shows_pet_bubble_for_each_consecutive_true_reply(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
+    client = RecordingClient(
+        LLMResponse(
+            json.dumps(
+                {
+                    "reply": "第一条回复",
+                    "emotion": "happy",
+                    "animation": "wave",
+                    "bubble": True,
+                },
+                ensure_ascii=False,
+            ),
+            "fake",
+            "test-model",
+        )
+    )
+    controller, _ = build_controller(qapp, tmp_path, client)
+    bubbled = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "show_pet_bubble",
+        bubbled.append,
+    )
+
+    controller.chat_window.input_edit.setPlainText("第一问")
+    controller.chat_window.send_current_message()
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+
+    client.response = LLMResponse(
+        json.dumps(
+            {
+                "reply": "第二条回复",
+                "emotion": "gentle",
+                "animation": "blink",
+                "bubble": True,
+            },
+            ensure_ascii=False,
+        ),
+        "fake",
+        "test-model",
+    )
+    controller.chat_window.input_edit.setPlainText("第二问")
+    controller.chat_window.send_current_message()
+    wait_until(
+        qapp,
+        lambda: controller.chat_window.send_button.isEnabled()
+        and len(client.calls) == 2,
+    )
+
+    assert bubbled == ["第一条回复", "第二条回复"]
+    history = controller.chat_window.history_view.toPlainText()
+    assert "未命名：第一条回复" in history
+    assert "未命名：第二条回复" in history
+
+
+def test_controller_rebuilds_reply_bubble_with_latest_successful_reply(
+    qapp,
+    tmp_path,
+):
+    client = RecordingClient(
+        LLMResponse(
+            json.dumps(
+                {
+                    "reply": "第一句",
+                    "emotion": "happy",
+                    "animation": "wave",
+                    "bubble": True,
+                },
+                ensure_ascii=False,
+            ),
+            "deepseek",
+            "test-model",
+        )
+    )
+    controller, _ = build_controller(qapp, tmp_path, client)
+    controller.desktop_pet_window.show()
+    qapp.processEvents()
+
+    controller.chat_window.input_edit.setPlainText("第一问")
+    controller.chat_window.send_current_message()
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+    first_bubble = controller.desktop_pet_window.reply_bubble
+
+    client.response = LLMResponse(
+        json.dumps(
+            {
+                "reply": "第二句",
+                "emotion": "gentle",
+                "animation": "blink",
+                "bubble": False,
+            },
+            ensure_ascii=False,
+        ),
+        "deepseek",
+        "test-model",
+    )
+    controller.chat_window.input_edit.setPlainText("第二问")
+    controller.chat_window.send_current_message()
+    wait_until(
+        qapp,
+        lambda: controller.chat_window.send_button.isEnabled()
+        and len(client.calls) == 2,
+    )
+    second_bubble = controller.desktop_pet_window.reply_bubble
+    history = controller.chat_window.history_view.toPlainText()
+
+    assert "未命名：第一句" in history
+    assert "未命名：第二句" in history
+    assert first_bubble is not None
+    assert second_bubble is not None
+    assert second_bubble is not first_bubble
+    assert second_bubble.message_label.text() == "第二句"
+    assert "第一句" not in second_bubble.message_label.text()
+
+
+def test_controller_shows_pet_bubble_when_structured_flag_is_false(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
+    response_text = json.dumps(
+        {
+            "reply": "只显示在聊天窗口。",
+            "emotion": "neutral",
+            "animation": "idle",
+            "bubble": False,
+        },
+        ensure_ascii=False,
+    )
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(
+            LLMResponse(response_text, "fake", "test-model")
+        ),
+    )
+    played = []
+    bubbled = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "play_pet_animation",
+        lambda name: played.append(name) or True,
+    )
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "show_pet_bubble",
+        bubbled.append,
+    )
+    controller.chat_window.input_edit.setPlainText("继续")
+
+    controller.chat_window.send_current_message()
+
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+    assert "只显示在聊天窗口。" in (
+        controller.chat_window.history_view.toPlainText()
+    )
+    assert controller.conversation_history[-1] == LLMMessage(
+        role="assistant",
+        content="只显示在聊天窗口。",
+    )
+    assert played == ["idle"]
+    assert bubbled == ["只显示在聊天窗口。"]
+
+
+def test_controller_plain_text_fallback_still_shows_pet_bubble(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(
+            LLMResponse("普通文本回复", "deepseek", "test-model")
+        ),
+    )
+    played = []
+    bubbled = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "play_pet_animation",
+        lambda name: played.append(name) or True,
+    )
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "show_pet_bubble",
+        bubbled.append,
+    )
+    controller.chat_window.input_edit.setPlainText("普通文本")
+
+    controller.chat_window.send_current_message()
+
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+    assert "未命名：普通文本回复" in (
+        controller.chat_window.history_view.toPlainText()
+    )
+    assert played == []
+    assert bubbled == ["普通文本回复"]
+
+
+def test_controller_strips_loose_key_value_metadata_from_chat_and_feedback(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
+    natural_reply = "诶，这么快就要走啦？那好吧，别忘了下次来找我哦～"
+    response_text = (
+        f"reply {natural_reply}\n"
+        "emotion gentle\n"
+        "animation blink\n"
+        "bubble true"
+    )
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(
+            LLMResponse(response_text, "deepseek", "test-model")
+        ),
+    )
+    played = []
+    bubbled = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "play_pet_animation",
+        lambda name: played.append(name) or True,
+    )
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "show_pet_bubble",
+        bubbled.append,
+    )
+    controller.chat_window.input_edit.setPlainText("不走了")
+
+    controller.chat_window.send_current_message()
+
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+    history = controller.chat_window.history_view.toPlainText()
+    assert f"未命名：{natural_reply}" in history
+    assert "emotion gentle" not in history
+    assert "animation blink" not in history
+    assert "bubble true" not in history
+    assert controller.conversation_history[-1] == LLMMessage(
+        role="assistant",
+        content=natural_reply,
+    )
+    assert played == ["blink"]
+    assert bubbled == [natural_reply]
+
+
+def test_controller_strips_loose_key_value_metadata_across_multiple_replies(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
+    client = RecordingClient(
+        LLMResponse(
+            "reply 第一条自然回复\nemotion gentle\nanimation blink\nbubble true",
+            "deepseek",
+            "test-model",
+        )
+    )
+    controller, _ = build_controller(qapp, tmp_path, client)
+    bubbled = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "show_pet_bubble",
+        bubbled.append,
+    )
+
+    controller.chat_window.input_edit.setPlainText("第一问")
+    controller.chat_window.send_current_message()
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+
+    client.response = LLMResponse(
+        "Reply: 第二条自然回复\nEmotion: happy\nAnimation: wave\nBubble: yes",
+        "deepseek",
+        "test-model",
+    )
+    controller.chat_window.input_edit.setPlainText("第二问")
+    controller.chat_window.send_current_message()
+    wait_until(
+        qapp,
+        lambda: controller.chat_window.send_button.isEnabled()
+        and len(client.calls) == 2,
+    )
+
+    history = controller.chat_window.history_view.toPlainText()
+    assert "未命名：第一条自然回复" in history
+    assert "未命名：第二条自然回复" in history
+    assert "emotion" not in history.lower()
+    assert "animation" not in history.lower()
+    assert "bubble" not in history.lower()
+    assert bubbled == ["第一条自然回复", "第二条自然回复"]
+
+
+def test_controller_shows_pet_bubble_when_structured_field_is_missing(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
+    response_text = json.dumps(
+        {
+            "reply": "模型漏掉了 bubble 字段。",
+            "emotion": "gentle",
+            "animation": "blink",
+        },
+        ensure_ascii=False,
+    )
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(
+            LLMResponse(response_text, "deepseek", "test-model")
+        ),
+    )
+    bubbled = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "show_pet_bubble",
+        bubbled.append,
+    )
+    controller.chat_window.input_edit.setPlainText("继续")
+
+    controller.chat_window.send_current_message()
+
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+    assert bubbled == ["模型漏掉了 bubble 字段。"]
+    assert "未命名：模型漏掉了 bubble 字段。" in (
+        controller.chat_window.history_view.toPlainText()
+    )
+
+
+def test_controller_ignores_unknown_animation_from_structured_reply(
+    qapp,
+    tmp_path,
+    monkeypatch,
+):
+    response_text = json.dumps(
+        {
+            "reply": "不会执行未知动作。",
+            "emotion": "happy",
+            "animation": "run_command",
+            "bubble": False,
+        },
+        ensure_ascii=False,
+    )
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(
+            LLMResponse(response_text, "fake", "test-model")
+        ),
+    )
+    played = []
+    monkeypatch.setattr(
+        controller.desktop_pet_window,
+        "play_pet_animation",
+        lambda name: played.append(name) or True,
+    )
+    controller.chat_window.input_edit.setPlainText("测试未知动作")
+
+    controller.chat_window.send_current_message()
+
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+    assert controller.conversation_history[-1] == LLMMessage(
+        role="assistant",
+        content="不会执行未知动作。",
+    )
+    assert played == []

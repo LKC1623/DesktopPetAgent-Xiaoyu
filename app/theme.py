@@ -189,6 +189,15 @@ QFrame#petActionBubble QPushButton {{
     min-height: 31px;
     border-radius: 8px;
 }}
+QFrame#petReplyBubble {{
+    background-color: rgba(15, 23, 42, 242);
+    border: 1px solid rgba(45, 212, 191, 0.42);
+    border-radius: 14px;
+}}
+QFrame#petReplyBubble QLabel#replyMessageLabel {{
+    color: {TEXT};
+    font-size: 12px;
+}}
 QFrame#petNameBadge {{
     background-color: rgba(15, 23, 42, 232);
     border: 1px solid rgba(148, 163, 184, 0.24);

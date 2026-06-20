@@ -1,8 +1,9 @@
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QPushButton
 
 from ai.memory_manager import DEFAULT_PROFILE
-from app.pet_widgets import PetActionBubble, PetNameBadge
+from app.pet_widgets import PetActionBubble, PetNameBadge, PetReplyBubble
 
 
 def test_name_badge_displays_and_refreshes_pet_name(qapp):
@@ -75,9 +76,203 @@ def test_escape_closes_action_bubble(qapp):
 def test_pet_widgets_use_shared_theme_roles_and_soft_shadow(qapp):
     badge = PetNameBadge(DEFAULT_PROFILE)
     bubble = PetActionBubble(DEFAULT_PROFILE)
+    reply_bubble = PetReplyBubble()
 
     assert badge.styleSheet() == ""
     assert bubble.styleSheet() == ""
+    assert reply_bubble.styleSheet() == ""
     assert badge.graphicsEffect() is not None
     assert bubble.graphicsEffect() is not None
+    assert reply_bubble.graphicsEffect() is not None
     assert bubble.chat_button.property("role") == "primary"
+
+
+def test_reply_bubble_displays_plain_text_without_buttons(qapp):
+    bubble = PetReplyBubble()
+
+    bubble.show_text(
+        "我在这里。",
+        QRect(100, 100, 120, 180),
+        QRect(0, 0, 1000, 800),
+    )
+    qapp.processEvents()
+
+    assert bubble.isVisible()
+    assert bubble.message_label.text() == "我在这里。"
+    assert bubble.findChildren(QPushButton) == []
+    bubble.hide()
+
+
+def test_reply_bubble_set_message_replaces_previous_text(qapp):
+    bubble = PetReplyBubble()
+
+    bubble.set_message("第一句")
+    qapp.processEvents()
+    assert bubble.message_label.text() == "第一句"
+
+    bubble.set_message("第二句")
+    qapp.processEvents()
+
+    assert bubble.message_label.text() == "第二句"
+    assert "第一句" not in bubble.message_label.text()
+
+
+def test_reply_bubble_truncates_after_eighty_characters(qapp):
+    bubble = PetReplyBubble()
+    text = "雨" * 81
+
+    bubble.show_text(
+        text,
+        QRect(100, 100, 120, 180),
+        QRect(0, 0, 1000, 800),
+    )
+    qapp.processEvents()
+
+    assert bubble.message_label.text() == ("雨" * 80) + "…"
+    bubble.hide()
+
+
+def test_reply_bubble_auto_hides_after_configured_duration(qapp):
+    bubble = PetReplyBubble(display_duration_ms=20)
+    assert bubble.DISPLAY_DURATION_MS == 3000
+
+    bubble.show_text(
+        "稍后消失。",
+        QRect(100, 100, 120, 180),
+        QRect(0, 0, 1000, 800),
+    )
+    qapp.processEvents()
+    assert bubble.isVisible()
+
+    QTest.qWait(40)
+    qapp.processEvents()
+
+    assert not bubble.isVisible()
+
+
+def test_reply_bubble_explicitly_restarts_hide_timer(qapp):
+    bubble = PetReplyBubble()
+    timer_calls = []
+
+    class RecordingTimer:
+        def stop(self):
+            timer_calls.append("stop")
+
+        def start(self):
+            timer_calls.append("start")
+
+    bubble._display_timer = RecordingTimer()
+
+    bubble.show_text(
+        "新的回复。",
+        QRect(100, 100, 120, 180),
+        QRect(0, 0, 1000, 800),
+    )
+    qapp.processEvents()
+
+    assert timer_calls == ["stop", "start"]
+    bubble.hide()
+
+
+def test_old_timer_cannot_hide_a_new_reply_early(qapp):
+    bubble = PetReplyBubble(display_duration_ms=90)
+    anchor = QRect(100, 100, 120, 180)
+    available = QRect(0, 0, 1000, 800)
+
+    bubble.show_text("第一条", anchor, available)
+    QTest.qWait(55)
+    bubble.show_text("第二条", anchor, available)
+    QTest.qWait(50)
+    qapp.processEvents()
+
+    assert bubble.isVisible()
+    assert bubble.message_label.text() == "第二条"
+
+    QTest.qWait(50)
+    qapp.processEvents()
+    assert not bubble.isVisible()
+
+
+def test_hiding_reply_bubble_stops_pending_timer(qapp):
+    bubble = PetReplyBubble(display_duration_ms=1000)
+    bubble.show_text(
+        "等待隐藏。",
+        QRect(100, 100, 120, 180),
+        QRect(0, 0, 1000, 800),
+    )
+    qapp.processEvents()
+    assert bubble._display_timer.isActive()
+
+    bubble.hide()
+    qapp.processEvents()
+
+    assert not bubble._display_timer.isActive()
+
+
+def test_hidden_reply_bubble_can_be_shown_again(qapp):
+    bubble = PetReplyBubble(display_duration_ms=20)
+    anchor = QRect(100, 100, 120, 180)
+    available = QRect(0, 0, 1000, 800)
+
+    bubble.show_text("第一条", anchor, available)
+    QTest.qWait(40)
+    qapp.processEvents()
+    assert not bubble.isVisible()
+
+    bubble.show_text("第二条", anchor, available)
+    qapp.processEvents()
+
+    assert bubble.isVisible()
+    assert bubble.message_label.text() == "第二条"
+    bubble.hide()
+
+
+def test_reply_bubble_uses_bounded_right_then_left_positioning(qapp):
+    bubble = PetReplyBubble()
+    available = QRect(0, 0, 1000, 800)
+    left_anchor = QRect(100, 200, 140, 180)
+
+    bubble.show_text("右侧", left_anchor, available)
+    qapp.processEvents()
+    assert bubble.x() == left_anchor.right() + bubble.EDGE_GAP
+    assert available.contains(bubble.geometry())
+
+    right_anchor = QRect(900, 200, 90, 180)
+    bubble.show_text("左侧", right_anchor, available)
+    qapp.processEvents()
+    assert bubble.geometry().right() < right_anchor.left()
+    assert available.contains(bubble.geometry())
+    bubble.hide()
+
+
+def test_action_bubble_restores_visual_state_when_shown_again(qapp):
+    bubble = PetActionBubble(DEFAULT_PROFILE)
+    anchor = QRect(100, 100, 120, 180)
+    available = QRect(0, 0, 1000, 800)
+
+    bubble.show_near(anchor, available)
+    qapp.processEvents()
+    assert bubble.isVisible()
+
+    bubble.hide()
+    bubble.setWindowOpacity(0.0)
+    bubble.setEnabled(False)
+    bubble.greeting_label.hide()
+    bubble.relationship_label.hide()
+    bubble.chat_button.hide()
+    bubble.settings_button.hide()
+    bubble.show_main_button.hide()
+
+    bubble.show_near(anchor, available)
+    qapp.processEvents()
+
+    assert bubble.isVisible()
+    assert bubble.windowOpacity() == 1.0
+    assert bubble.isEnabled()
+    assert bubble.greeting_label.isVisible()
+    assert bubble.relationship_label.isVisible()
+    assert bubble.chat_button.isVisible()
+    assert bubble.settings_button.isVisible()
+    assert bubble.show_main_button.isVisible()
+    assert bubble.graphicsEffect() is None or bubble.graphicsEffect().isEnabled()
+    bubble.hide()

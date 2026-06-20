@@ -13,6 +13,7 @@ from ai.llm_client import (
     create_llm_client,
 )
 from ai.llm_config import LLMConfig, load_llm_config
+from ai.llm_response_parser import parse_pet_reply
 from ai.memory_manager import MemoryManager
 from ai.prompt_builder import PromptBuilder
 from app.chat_window import ChatWindow
@@ -148,11 +149,16 @@ class AppController(QObject):
             self._finish_with_error(response.provider)
             return
 
+        pet_reply = parse_pet_reply(response.text)
         self.conversation_history.append(
-            LLMMessage(role="assistant", content=response.text)
+            LLMMessage(role="assistant", content=pet_reply.reply)
         )
         self._clear_active_request()
-        self.chat_window.append_assistant_message(response.text)
+        self.chat_window.append_assistant_message(pet_reply.reply)
+        if pet_reply.animation is not None:
+            self.desktop_pet_window.play_pet_animation(pet_reply.animation)
+        if pet_reply.reply.strip():
+            self.desktop_pet_window.show_pet_bubble(pet_reply.reply)
 
     @Slot(str)
     def _on_llm_failed(self, _error: str) -> None:

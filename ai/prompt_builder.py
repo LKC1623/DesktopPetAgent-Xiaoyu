@@ -28,6 +28,24 @@ class PromptBuilder:
                 f"性格描述：{profile.get('personality') or ''}",
                 f"目标列表：{goals_text}",
                 "请自然、简洁地回复，像一个温和的桌面陪伴体。",
+                "请只输出一个 JSON 对象，不要输出 Markdown 代码块或额外解释。",
+                "JSON 必须使用 {} 包裹。",
+                "JSON 字段名和值必须使用双引号。",
+                "JSON 只能包含 reply、emotion、animation、bubble 四个字段。",
+                "reply 必须是自然中文回复。",
+                (
+                    "emotion 只能是 neutral、happy、thinking、gentle、"
+                    "confused、error 之一。"
+                ),
+                "animation 只能是 idle、blink、wave 之一。",
+                "bubble 必须是 JSON 布尔值，用于短暂桌宠反馈。",
+                "每次回复都必须包含 bubble，不能省略该字段。",
+                "普通短回复推荐 bubble=true；长回复或复杂说明可以 bubble=false。",
+                "不要输出 reply xxx。",
+                "不要输出 emotion xxx。",
+                "不要输出 animation xxx。",
+                "不要输出 bubble xxx。",
+                "不要输出 key-value 行格式。",
             ]
         )
 
