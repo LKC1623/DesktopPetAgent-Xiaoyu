@@ -51,6 +51,38 @@ def test_prompt_builder_does_not_mutate_runtime_history():
     assert history == [LLMMessage(role="user", content="已有消息")]
 
 
+def test_prompt_builder_uses_only_newest_twenty_safe_history_messages():
+    history = [
+        LLMMessage(
+            role="user" if index % 2 == 0 else "assistant",
+            content=f"历史 {index}",
+        )
+        for index in range(25)
+    ]
+    history.insert(10, LLMMessage(role="system", content="不安全的系统消息"))
+
+    messages = PromptBuilder().build_messages(DEFAULT_PROFILE, history, "新问题")
+
+    prompt_history = messages[1:-1]
+    assert len(prompt_history) == 20
+    assert prompt_history[0].content == "历史 5"
+    assert prompt_history[-1].content == "历史 24"
+    assert all(message.role in ("user", "assistant") for message in prompt_history)
+    assert all("不安全" not in message.content for message in prompt_history)
+    assert messages[-1] == LLMMessage(role="user", content="新问题")
+
+
+def test_prompt_builder_ignores_blank_history_messages():
+    history = [
+        LLMMessage(role="user", content="有效问题"),
+        LLMMessage(role="assistant", content="  "),
+    ]
+
+    messages = PromptBuilder().build_messages(DEFAULT_PROFILE, history, "继续")
+
+    assert messages[1:-1] == [LLMMessage(role="user", content="有效问题")]
+
+
 def test_prompt_builder_requires_safe_structured_json_output():
     messages = PromptBuilder().build_messages(DEFAULT_PROFILE, [], "你好")
 

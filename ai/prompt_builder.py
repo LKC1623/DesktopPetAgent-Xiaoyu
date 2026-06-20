@@ -8,6 +8,9 @@ from ai.llm_client import LLMMessage
 class PromptBuilder:
     """Build provider-neutral messages from profile and runtime history."""
 
+    def __init__(self, history_limit: int = 20) -> None:
+        self.history_limit = max(0, int(history_limit))
+
     def build_messages(
         self,
         profile: Mapping[str, Any],
@@ -49,8 +52,20 @@ class PromptBuilder:
             ]
         )
 
+        safe_history = [
+            LLMMessage(role=message.role, content=message.content.strip())
+            for message in history
+            if message.role in ("user", "assistant")
+            and isinstance(message.content, str)
+            and message.content.strip()
+        ]
+        if self.history_limit:
+            safe_history = safe_history[-self.history_limit :]
+        else:
+            safe_history = []
+
         return [
             LLMMessage(role="system", content=system_prompt),
-            *list(history),
+            *safe_history,
             LLMMessage(role="user", content=user_text.strip()),
         ]

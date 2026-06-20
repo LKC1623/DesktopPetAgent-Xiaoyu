@@ -2,6 +2,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextCursor
 from PySide6.QtTest import QSignalSpy, QTest
+from PySide6.QtWidgets import QMessageBox
 
 from ai.memory_manager import DEFAULT_PROFILE
 from app.chat_window import ChatWindow
@@ -194,4 +195,70 @@ def test_message_history_scrolls_to_bottom(qapp):
 
     scroll_bar = window.history_view.verticalScrollBar()
     assert scroll_bar.value() == scroll_bar.maximum()
+    window.close()
+
+
+def test_restore_messages_displays_saved_history_in_order(qapp):
+    window = ChatWindow({**DEFAULT_PROFILE, "pet_name": "小雨"})
+
+    window.restore_messages(
+        [
+            ("user", "第一问"),
+            ("assistant", "第一答"),
+            ("user", "第二问"),
+        ]
+    )
+
+    assert window.history_view.message_count == 3
+    assert window.history_view.toPlainText().splitlines() == [
+        "你：第一问",
+        "小雨：第一答",
+        "你：第二问",
+    ]
+    window.close()
+
+
+def test_clear_messages_removes_bubbles_and_restores_empty_state(qapp):
+    window = ChatWindow(DEFAULT_PROFILE)
+    window.restore_messages([("user", "稍后清空"), ("assistant", "好的")])
+
+    window.clear_messages()
+    qapp.processEvents()
+
+    assert window.history_view.message_count == 0
+    assert window.history_view.toPlainText() == ""
+    assert not window.history_view.empty_label.isHidden()
+    window.close()
+
+
+def test_clear_button_emits_request_after_confirmation(qapp, monkeypatch):
+    window = ChatWindow(DEFAULT_PROFILE)
+    clear_requested = QSignalSpy(window.clear_history_requested)
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args, **kwargs: QMessageBox.StandardButton.Yes,
+    )
+
+    window.clear_history_button.click()
+
+    assert clear_requested.count() == 1
+    window.close()
+
+
+def test_clear_button_does_not_emit_when_confirmation_is_cancelled(
+    qapp,
+    monkeypatch,
+):
+    window = ChatWindow(DEFAULT_PROFILE)
+    clear_requested = QSignalSpy(window.clear_history_requested)
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args, **kwargs: QMessageBox.StandardButton.No,
+    )
+
+    window.clear_history_button.click()
+
+    assert clear_requested.count() == 0
     window.close()

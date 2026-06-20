@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -76,6 +77,7 @@ class ChatHistoryView(QScrollArea):
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.message_widgets: list[MessageBubble] = []
+        self.message_rows: list[QWidget] = []
 
         self._content = QWidget()
         self._content.setObjectName("chatHistoryContent")
@@ -108,7 +110,16 @@ class ChatHistoryView(QScrollArea):
             row_layout.addStretch()
         self._layout.insertWidget(self._layout.count() - 1, row)
         self.message_widgets.append(bubble)
+        self.message_rows.append(row)
         QTimer.singleShot(0, self, self.scroll_to_bottom)
+
+    def clear_messages(self) -> None:
+        for row in self.message_rows:
+            self._layout.removeWidget(row)
+            row.deleteLater()
+        self.message_rows.clear()
+        self.message_widgets.clear()
+        self.empty_label.show()
 
     def scroll_to_bottom(self) -> None:
         scroll_bar = self.verticalScrollBar()
@@ -129,6 +140,7 @@ class ChatWindow(QWidget):
     """In-memory chat presentation that delegates reply generation."""
 
     message_submitted = Signal(str)
+    clear_history_requested = Signal()
     FRIENDLY_ERROR_MESSAGE = "抱歉，我暂时无法回复，请稍后再试。"
 
     def __init__(
@@ -155,12 +167,23 @@ class ChatWindow(QWidget):
         self.thinking_label.setProperty("muted", True)
         self.thinking_label.hide()
 
+        self.clear_history_button = QPushButton("清空聊天")
+        self.clear_history_button.setObjectName("chatClearHistoryButton")
+        self.clear_history_button.setToolTip("清空本地聊天记录")
+        self.clear_history_button.clicked.connect(self._confirm_clear_history)
+
         header = QFrame()
         header.setObjectName("chatHeader")
         header_layout = QVBoxLayout(header)
         header_layout.setContentsMargins(18, 12, 18, 12)
         header_layout.setSpacing(2)
-        header_layout.addWidget(self.conversation_title_label)
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(10)
+        title_row.addWidget(self.conversation_title_label)
+        title_row.addStretch()
+        title_row.addWidget(self.clear_history_button)
+        header_layout.addLayout(title_row)
         header_layout.addWidget(self.relationship_label)
         header_layout.addWidget(self.thinking_label)
 
@@ -220,6 +243,9 @@ class ChatWindow(QWidget):
             str(self._profile.get("relationship") or "桌面智能陪伴体")
         )
         self.thinking_label.setText(f"{self._pet_name}正在思考...")
+        for bubble in self.history_view.message_widgets:
+            if bubble.property("role") == "pet":
+                bubble.sender_label.setText(self._pet_name)
 
     def refresh_ui_preferences(self, preferences: Mapping[str, Any]) -> None:
         self._ui_preferences = dict(preferences)
@@ -249,6 +275,7 @@ class ChatWindow(QWidget):
         self.send_button.setEnabled(not in_flight)
         self.send_button.setText("发送中" if in_flight else "发送")
         self.thinking_label.setVisible(in_flight)
+        self.clear_history_button.setEnabled(not in_flight)
 
     def append_assistant_message(self, message: str) -> None:
         self._append_message(self._pet_name, message)
@@ -257,6 +284,32 @@ class ChatWindow(QWidget):
 
     def show_reply_error(self, message: str | None = None) -> None:
         self.append_assistant_message(message or self.FRIENDLY_ERROR_MESSAGE)
+
+    def restore_messages(self, messages: list[tuple[str, str]]) -> None:
+        self.clear_messages()
+        for role, content in messages:
+            if role == "user" and isinstance(content, str) and content.strip():
+                self._append_message("你", content.strip())
+            elif (
+                role == "assistant"
+                and isinstance(content, str)
+                and content.strip()
+            ):
+                self._append_message(self._pet_name, content.strip())
+
+    def clear_messages(self) -> None:
+        self.history_view.clear_messages()
+
+    def _confirm_clear_history(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "清空聊天",
+            "确定要清空本地聊天记录吗？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.clear_history_requested.emit()
 
     @property
     def _pet_name(self) -> str:

@@ -2,6 +2,7 @@ import threading
 import time
 import json
 
+from ai.chat_history import ChatHistoryManager
 from ai.llm_client import (
     BaseLLMClient,
     DeepSeekLLMClient,
@@ -61,9 +62,18 @@ def wait_until(qapp, predicate, timeout_ms=2000):
     assert predicate(), "condition did not become true before timeout"
 
 
-def build_controller(qapp, tmp_path, llm_client=None, llm_config=None):
+def build_controller(
+    qapp,
+    tmp_path,
+    llm_client=None,
+    llm_config=None,
+    chat_history_manager=None,
+):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
+    history_manager = chat_history_manager or ChatHistoryManager(
+        tmp_path / "chat_history.json"
+    )
     test_llm_config = llm_config or LLMConfig()
     controller = AppController(
         qapp,
@@ -71,6 +81,7 @@ def build_controller(qapp, tmp_path, llm_client=None, llm_config=None):
         image_path=tmp_path / "missing.png",
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
+        chat_history_manager=history_manager,
         llm_client=llm_client,
         llm_config=test_llm_config,
     )
@@ -80,12 +91,14 @@ def build_controller(qapp, tmp_path, llm_client=None, llm_config=None):
 def test_controller_start_shows_pet_and_hides_main(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
     controller = AppController(
         qapp,
         manager,
         image_path=tmp_path / "missing.png",
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
+        chat_history_manager=history_manager,
     )
 
     controller.start()
@@ -100,12 +113,14 @@ def test_controller_start_shows_pet_and_hides_main(qapp, tmp_path):
 def test_controller_opens_chat_window_from_pet_request(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
     controller = AppController(
         qapp,
         manager,
         image_path=tmp_path / "missing.png",
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
+        chat_history_manager=history_manager,
     )
 
     controller.desktop_pet_window.open_chat_requested.emit()
@@ -118,12 +133,14 @@ def test_controller_opens_chat_window_from_pet_request(qapp, tmp_path):
 def test_profile_update_synchronizes_main_and_pet(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
     controller = AppController(
         qapp,
         manager,
         image_path=tmp_path / "missing.png",
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
+        chat_history_manager=history_manager,
     )
     saved = manager.save_profile(
         {
@@ -152,12 +169,14 @@ def test_profile_update_synchronizes_main_and_pet(qapp, tmp_path):
 def test_controller_opens_chat_from_main_window_request(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
     controller = AppController(
         qapp,
         manager,
         image_path=tmp_path / "missing.png",
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
+        chat_history_manager=history_manager,
     )
 
     controller.main_window.open_chat_requested.emit()
@@ -170,12 +189,14 @@ def test_controller_opens_chat_from_main_window_request(qapp, tmp_path):
 def test_controller_applies_updated_preferences_to_windows(qapp, tmp_path):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
     controller = AppController(
         qapp,
         manager,
         image_path=tmp_path / "missing.png",
         manifest_path=tmp_path / "missing-manifest.json",
         ui_preferences_manager=ui_manager,
+        chat_history_manager=history_manager,
     )
     updated = {
         "background_type": "color",
@@ -812,3 +833,164 @@ def test_controller_ignores_unknown_animation_from_structured_reply(
         content="不会执行未知动作。",
     )
     assert played == []
+
+
+def test_controller_loads_persisted_history_into_runtime_and_chat_ui(
+    qapp,
+    tmp_path,
+):
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    history_manager.append_user_message("重启前的问题")
+    history_manager.append_assistant_message("重启前的回答")
+
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(),
+        chat_history_manager=history_manager,
+    )
+
+    assert controller.conversation_history == [
+        LLMMessage(role="user", content="重启前的问题"),
+        LLMMessage(role="assistant", content="重启前的回答"),
+    ]
+    assert controller.chat_window.history_view.toPlainText().splitlines() == [
+        "你：重启前的问题",
+        "未命名：重启前的回答",
+    ]
+
+
+def test_controller_persists_user_message_before_llm_finishes(qapp, tmp_path):
+    client = BlockingClient()
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        client,
+        chat_history_manager=history_manager,
+    )
+    controller.chat_window.input_edit.setPlainText("立即保存我")
+
+    controller.chat_window.send_current_message()
+    wait_until(qapp, client.started.is_set)
+
+    assert [
+        (message.role, message.content)
+        for message in history_manager.load()
+    ] == [("user", "立即保存我")]
+
+    client.release.set()
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+
+
+def test_controller_persists_only_parsed_assistant_natural_text(
+    qapp,
+    tmp_path,
+):
+    raw_response = json.dumps(
+        {
+            "reply": "只保存自然回复",
+            "emotion": "gentle",
+            "animation": "blink",
+            "bubble": True,
+        },
+        ensure_ascii=False,
+    )
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(LLMResponse(raw_response, "fake", "test-model")),
+        chat_history_manager=history_manager,
+    )
+    controller.chat_window.input_edit.setPlainText("测试保存")
+
+    controller.chat_window.send_current_message()
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+
+    persisted = history_manager.load()
+    assert [(message.role, message.content) for message in persisted] == [
+        ("user", "测试保存"),
+        ("assistant", "只保存自然回复"),
+    ]
+    assert raw_response not in history_manager.path.read_text(encoding="utf-8")
+
+
+def test_controller_does_not_persist_friendly_llm_error_message(qapp, tmp_path):
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(
+            LLMResponse(
+                text="",
+                provider="deepseek",
+                model="test-model",
+                error="deepseek_timeout",
+            )
+        ),
+        chat_history_manager=history_manager,
+    )
+    controller.chat_window.input_edit.setPlainText("会失败的问题")
+
+    controller.chat_window.send_current_message()
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+
+    assert [(message.role, message.content) for message in history_manager.load()] == [
+        ("user", "会失败的问题")
+    ]
+    stored_text = history_manager.path.read_text(encoding="utf-8")
+    assert "连接不上 DeepSeek" not in stored_text
+    assert "deepseek_timeout" not in stored_text
+
+
+def test_controller_prompt_contains_only_newest_twenty_persisted_messages(
+    qapp,
+    tmp_path,
+):
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    for index in range(25):
+        if index % 2 == 0:
+            history_manager.append_user_message(f"历史 {index}")
+        else:
+            history_manager.append_assistant_message(f"历史 {index}")
+    client = RecordingClient()
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        client,
+        chat_history_manager=history_manager,
+    )
+    controller.chat_window.input_edit.setPlainText("当前问题")
+
+    controller.chat_window.send_current_message()
+    wait_until(qapp, lambda: controller.chat_window.send_button.isEnabled())
+
+    sent_history = client.calls[0][1:-1]
+    assert len(sent_history) == 20
+    assert sent_history[0].content == "历史 5"
+    assert sent_history[-1].content == "历史 24"
+    assert client.calls[0][-1] == LLMMessage(role="user", content="当前问题")
+
+
+def test_controller_clear_request_clears_ui_runtime_and_local_history(
+    qapp,
+    tmp_path,
+):
+    history_manager = ChatHistoryManager(tmp_path / "chat_history.json")
+    history_manager.append_user_message("需要清空")
+    history_manager.append_assistant_message("一起清空")
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(),
+        chat_history_manager=history_manager,
+    )
+
+    controller.chat_window.clear_history_requested.emit()
+    qapp.processEvents()
+
+    assert controller.conversation_history == []
+    assert history_manager.load() == []
+    assert controller.chat_window.history_view.message_count == 0
+    assert controller.chat_window.history_view.toPlainText() == ""

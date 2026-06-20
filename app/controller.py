@@ -6,6 +6,7 @@ from typing import Any, Mapping
 from PySide6.QtCore import QObject, QThreadPool, Slot
 from PySide6.QtWidgets import QApplication
 
+from ai.chat_history import ChatHistoryManager
 from ai.llm_client import (
     BaseLLMClient,
     LLMMessage,
@@ -22,7 +23,7 @@ from app.llm_worker import LLMRequestTask
 from app.main_window import MainWindow
 from app.theme import apply_app_theme
 from app.ui_preferences import UiPreferencesManager
-from config import IDLE_IMAGE_PATH, PET_MANIFEST_PATH
+from config import CHAT_HISTORY_PATH, IDLE_IMAGE_PATH, PET_MANIFEST_PATH
 
 
 class AppController(QObject):
@@ -40,6 +41,7 @@ class AppController(QObject):
         image_path: str | Path = IDLE_IMAGE_PATH,
         manifest_path: str | Path = PET_MANIFEST_PATH,
         ui_preferences_manager: UiPreferencesManager | None = None,
+        chat_history_manager: ChatHistoryManager | None = None,
         llm_client: BaseLLMClient | None = None,
         prompt_builder: PromptBuilder | None = None,
         llm_config: LLMConfig | None = None,
@@ -51,14 +53,21 @@ class AppController(QObject):
         self.ui_preferences_manager = (
             ui_preferences_manager or UiPreferencesManager()
         )
+        self.chat_history_manager = (
+            chat_history_manager or ChatHistoryManager(CHAT_HISTORY_PATH)
+        )
         profile = self.memory_manager.load_profile()
         ui_preferences = self.ui_preferences_manager.load_preferences()
+        persisted_history = self.chat_history_manager.load()
         self._profile = dict(profile)
         self.llm_config = llm_config or load_llm_config()
         self.llm_client = llm_client or create_llm_client(self.llm_config)
         self.prompt_builder = prompt_builder or PromptBuilder()
         self.thread_pool = thread_pool or QThreadPool.globalInstance()
-        self.conversation_history: list[LLMMessage] = []
+        self.conversation_history = [
+            LLMMessage(role=message.role, content=message.content)
+            for message in persisted_history
+        ]
         self._request_in_flight = False
         self._active_llm_task: LLMRequestTask | None = None
         apply_app_theme(self.application, ui_preferences)
@@ -70,6 +79,9 @@ class AppController(QObject):
             initial_ui_preferences=ui_preferences,
         )
         self.chat_window = ChatWindow(profile, ui_preferences)
+        self.chat_window.restore_messages(
+            [(message.role, message.content) for message in persisted_history]
+        )
         self.desktop_pet_window = DesktopPetWindow(
             profile,
             image_path,
@@ -97,6 +109,9 @@ class AppController(QObject):
         )
         self.desktop_pet_window.quit_requested.connect(self.application.quit)
         self.chat_window.message_submitted.connect(self._submit_chat_message)
+        self.chat_window.clear_history_requested.connect(
+            self._clear_chat_history
+        )
 
     def start(self) -> None:
         self.main_window.hide()
@@ -133,6 +148,7 @@ class AppController(QObject):
         self.conversation_history.append(
             LLMMessage(role="user", content=user_text)
         )
+        self.chat_history_manager.append_user_message(user_text)
 
         task = LLMRequestTask(self.llm_client, messages)
         task.signals.succeeded.connect(self._on_llm_succeeded)
@@ -153,6 +169,7 @@ class AppController(QObject):
         self.conversation_history.append(
             LLMMessage(role="assistant", content=pet_reply.reply)
         )
+        self.chat_history_manager.append_assistant_message(pet_reply.reply)
         self._clear_active_request()
         self.chat_window.append_assistant_message(pet_reply.reply)
         if pet_reply.animation is not None:
@@ -174,3 +191,11 @@ class AppController(QObject):
     def _clear_active_request(self) -> None:
         self._request_in_flight = False
         self._active_llm_task = None
+
+    @Slot()
+    def _clear_chat_history(self) -> None:
+        if self._request_in_flight:
+            return
+        self.chat_history_manager.clear()
+        self.conversation_history.clear()
+        self.chat_window.clear_messages()

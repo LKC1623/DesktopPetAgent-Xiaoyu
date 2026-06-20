@@ -11,4 +11,6 @@ venv/
 htmlcov/
 memory/profile.json
 memory/ui_preferences.json
+memory/chat_history.json
+memory/chat_history.corrupt-*.json
 assets/character/idle.png
