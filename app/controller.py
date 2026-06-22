@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 from PySide6.QtCore import QObject, QThreadPool, Slot
 from PySide6.QtWidgets import QApplication
@@ -26,6 +26,9 @@ from app.quick_chat_window import QuickChatWindow
 from app.theme import apply_app_theme
 from app.ui_preferences import UiPreferencesManager
 from config import CHAT_HISTORY_PATH, IDLE_IMAGE_PATH, PET_MANIFEST_PATH
+
+
+TextMessageSource = Literal["chat_window", "quick_chat"]
 
 
 class AppController(QObject):
@@ -160,16 +163,24 @@ class AppController(QObject):
 
     @Slot(str)
     def _submit_chat_message(self, user_text: str) -> None:
-        self.submit_user_message(user_text, source="chat_window")
+        self._submit_text_message(user_text, source="chat_window")
 
     @Slot(str)
     def _submit_quick_chat_message(self, user_text: str) -> None:
-        self.submit_user_message(user_text, source="quick_chat")
+        self._submit_text_message(user_text, source="quick_chat")
+
+    def _submit_text_message(
+        self,
+        user_text: str,
+        *,
+        source: TextMessageSource,
+    ) -> None:
+        self.submit_user_message(user_text, source=source)
 
     def submit_user_message(
         self,
         user_text: str,
-        source: str = "chat_window",
+        source: TextMessageSource | str = "chat_window",
     ) -> None:
         text = user_text.strip() if isinstance(user_text, str) else ""
         if (
