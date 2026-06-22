@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import subprocess
 
 from test_controller import RecordingClient, build_controller, wait_until
 
@@ -239,5 +240,23 @@ def test_live_core_does_not_import_real_provider_or_audio_modules(qapp):
     controller.shutdown()
 
     assert "google.genai" not in sys.modules
-    assert "PySide6.QtMultimedia" not in sys.modules
     assert playback.played_chunks == [b"audio"]
+
+
+def test_app_voice_import_does_not_load_qt_multimedia_or_provider_modules():
+    script = (
+        "import sys; "
+        "import app.voice; "
+        "print('PySide6.QtMultimedia' in sys.modules); "
+        "print('google.genai' in sys.modules); "
+        "print('PySide6.QtTextToSpeech' in sys.modules)"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout.splitlines() == ["False", "False", "False"]
