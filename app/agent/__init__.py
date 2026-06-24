@@ -2,6 +2,13 @@ from app.agent.contracts import AgentPlanner, AgentTool
 from app.agent.command_planner import CommandAgentPlanner
 from app.agent.controller import AgentController
 from app.agent.fakes import FakeAgentPlanner
+from app.agent.deepseek_planner import (
+    DeepSeekAgentPlanner,
+    DeepSeekPlannerResponse,
+    DeepSeekToolPlanningClient,
+    ProviderToolCall,
+)
+from app.agent.planner_router import AgentPlannerRouter
 from app.agent.models import (
     AgentError,
     AgentPlan,
@@ -25,7 +32,12 @@ __all__ = [
     "AgentState",
     "AgentTool",
     "CommandAgentPlanner",
+    "DeepSeekAgentPlanner",
+    "DeepSeekPlannerResponse",
+    "DeepSeekToolPlanningClient",
     "FakeAgentPlanner",
+    "AgentPlannerRouter",
+    "ProviderToolCall",
     "ToolCall",
     "ToolRegistry",
     "ToolResult",

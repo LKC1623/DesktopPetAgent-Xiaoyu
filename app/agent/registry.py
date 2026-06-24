@@ -54,6 +54,9 @@ class ToolRegistry:
             return None
         return self._tools.get(normalized)
 
+    def iter_tools(self) -> list[tuple[str, AgentTool]]:
+        return sorted(self._tools.items())
+
     def list_capabilities(self) -> list[dict[str, str]]:
         return [
             {
