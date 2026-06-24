@@ -70,6 +70,9 @@ def test_help_result_is_chinese(qapp):
         "/calc <算式>",
         "/time",
         "/tools",
+        "/note add <内容>",
+        "/notes",
+        "/note show <note_id>",
         "/help",
     ]
 

@@ -13,6 +13,11 @@ from app.agent.registry import ToolRegistry, normalize_tool_name
 from app.agent.state import ToolRisk
 
 
+DEEPSEEK_ALLOWED_TOOL_NAMES = frozenset(
+    {"calculator", "current_time", "list_capabilities"}
+)
+
+
 SYSTEM_INSTRUCTION = (
     "You are a planner for a small desktop Agent console. "
     "You understand Chinese and English requests. "
@@ -231,6 +236,8 @@ class DeepSeekAgentPlanner(AgentPlanner):
 def read_only_tool_schemas(registry: ToolRegistry) -> list[dict[str, object]]:
     schemas = []
     for name, tool in registry.iter_tools():
+        if name not in DEEPSEEK_ALLOWED_TOOL_NAMES:
+            continue
         if tool.risk is not ToolRisk.READ_ONLY:
             continue
         schemas.append(

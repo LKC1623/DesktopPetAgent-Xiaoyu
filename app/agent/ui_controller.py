@@ -11,12 +11,16 @@ from app.agent.command_planner import CommandAgentPlanner
 from app.agent.controller import AgentController
 from app.agent.deepseek_planner import DeepSeekAgentPlanner, DeepSeekToolPlanningClient
 from app.agent.localization import (
+    format_tool_confirmation,
     format_agent_help,
     format_agent_result_error,
     format_tool_result,
     localize_agent_state,
+    localize_tool_name,
 )
 from app.agent.models import AgentPlan, AgentRequest, AgentRunResult, ToolCall
+from app.agent.notes.store import AgentNoteStore, JsonAgentNoteStore
+from app.agent.notes.tools import CreateNoteTool, ListNotesTool, ReadNoteTool
 from app.agent.planner_router import AgentPlannerRouter
 from app.agent.planner_worker import AgentPlannerTask
 from app.agent.registry import ToolRegistry
@@ -79,6 +83,8 @@ class AgentUiController(QObject):
             result = self.agent_controller.run_plan(
                 self.planner_router.plan(request)
             )
+            if result.error_code == "agent_confirmation_required":
+                return result
             self._render_result(result)
             return result
         self.window.set_running(True)
@@ -117,8 +123,11 @@ class AgentUiController(QObject):
             self.window.set_status(localize_agent_state(state))
 
     def _on_confirmation_required(self, call: ToolCall) -> None:
-        summary = f"Run {call.tool_name} with explicit one-time approval."
-        self.window.show_confirmation(call.call_id, call.tool_name, summary)
+        self.window.show_confirmation(
+            call.call_id,
+            localize_tool_name(call.tool_name),
+            format_tool_confirmation(call),
+        )
 
     def _start_async_planning(self, request: AgentRequest) -> AgentRunResult:
         self._active_planning_request_id = request.request_id
@@ -152,7 +161,7 @@ class AgentUiController(QObject):
         self._render_result(result)
 
     def _on_window_closed(self) -> None:
-        if self._active_planning_request_id:
+        if self._active_planning_request_id or self.agent_controller.has_pending_confirmation:
             self.cancel()
 
     def _render_result(self, result: AgentRunResult) -> None:
@@ -178,11 +187,16 @@ def build_default_agent_ui_controller(
     *,
     agent_planner_config: AgentPlannerConfig | None = None,
     llm_config: LLMConfig | None = None,
+    note_store: AgentNoteStore | None = None,
 ) -> AgentUiController:
     registry = ToolRegistry()
+    active_note_store = note_store or JsonAgentNoteStore()
     registry.register(CalculatorTool())
     registry.register(CurrentTimeTool())
     registry.register(ListCapabilitiesTool(registry))
+    registry.register(CreateNoteTool(active_note_store))
+    registry.register(ListNotesTool(active_note_store))
+    registry.register(ReadNoteTool(active_note_store))
     planner_config = agent_planner_config or AgentPlannerConfig()
     command_planner = CommandAgentPlanner()
     active_llm_config = llm_config or LLMConfig()

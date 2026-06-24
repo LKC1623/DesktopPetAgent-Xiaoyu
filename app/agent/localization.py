@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Mapping
 
-from app.agent.models import ToolResult
-from app.agent.state import AgentState
+from app.agent.models import ToolCall, ToolResult
+from app.agent.state import AgentState, ToolRisk
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,7 +20,7 @@ class AgentTextCatalog:
     WINDOW_TITLE = "小雨 Agent 控制台"
     RUN_BUTTON = "执行"
     CANCEL_BUTTON = "取消"
-    CONFIRM_BUTTON = "允许一次"
+    CONFIRM_BUTTON = "确认一次"
     REJECT_BUTTON = "拒绝"
     PLACEHOLDER = "输入任务，例如：帮我算一下 18 * (35 + 7)"
     RUNNING_STATUS = "正在规划……"
@@ -67,6 +67,13 @@ ERROR_TEXT = {
     "agent_planner_provider_error": "当前配置的 Agent 规划服务不可用。",
     "agent_run_in_progress": "已有任务正在执行，请稍候。",
     "agent_cancelled": "已取消。",
+    "agent_confirmation_invalid": "当前确认已失效，请重新提交任务。",
+    "agent_confirmation_rejected": "已拒绝。",
+    "agent_note_content_empty": "笔记内容不能为空。",
+    "agent_note_content_too_long": "笔记内容过长。",
+    "agent_note_limit_reached": "笔记数量已达到上限。",
+    "agent_note_not_found": "没有找到这条笔记。",
+    "agent_note_store_failed": "笔记保存失败，原有数据未受影响。",
 }
 
 
@@ -74,6 +81,9 @@ TOOL_NAMES = {
     "calculator": "计算器",
     "current_time": "当前时间",
     "list_capabilities": "能力列表",
+    "create_note": "创建本地笔记",
+    "list_notes": "本地笔记列表",
+    "read_note": "读取本地笔记",
 }
 
 
@@ -81,6 +91,9 @@ TOOL_DESCRIPTIONS = {
     "calculator": "计算基础算式",
     "current_time": "查看当前本地时间",
     "list_capabilities": "列出当前可用能力",
+    "create_note": "保存一条本地笔记",
+    "list_notes": "列出本地笔记",
+    "read_note": "读取一条本地笔记",
 }
 
 
@@ -107,6 +120,9 @@ def format_agent_help() -> str:
             "/calc <算式>",
             "/time",
             "/tools",
+            "/note add <内容>",
+            "/notes",
+            "/note show <note_id>",
             "/help",
         ]
     )
@@ -122,6 +138,10 @@ def format_tool_result(result: ToolResult) -> str:
             return f"当前时间：{_format_chinese_datetime(result.data)}"
         if "capabilities" in result.data:
             return _format_capabilities(result.data["capabilities"])
+        if "note" in result.data:
+            return _format_note(str(result.data.get("operation") or ""), result.data["note"])
+        if "notes" in result.data:
+            return _format_notes(result.data["notes"])
     return result.safe_summary
 
 
@@ -129,6 +149,27 @@ def format_agent_result_error(error_code: str) -> str:
     if error_code == "agent_no_supported_tool":
         return AgentTextCatalog.TOOL_TASK_BOUNDARY
     return localize_agent_error(error_code)
+
+
+def format_tool_confirmation(call: ToolCall) -> str:
+    if call.tool_name == "create_note":
+        content = str(call.arguments.get("content") or "")
+        preview = _preview_text(content)
+        return "\n".join(
+            [
+                "准备保存一条本地笔记",
+                f"内容长度：{len(content)}",
+                f"内容预览：{preview}",
+                "风险：会在本机创建数据",
+            ]
+        )
+    risk_text = "会在本机创建数据" if call.risk is ToolRisk.LOCAL_SIDE_EFFECT else "需要确认"
+    return "\n".join(
+        [
+            f"准备执行：{localize_tool_name(call.tool_name)}",
+            f"风险：{risk_text}",
+        ]
+    )
 
 
 def _format_chinese_datetime(data: Mapping[str, object]) -> str:
@@ -157,3 +198,47 @@ def _format_capabilities(raw_capabilities: object) -> str:
         if description:
             lines.append(f"- {description}")
     return "\n".join(lines)
+
+
+def _format_note(operation: str, raw_note: object) -> str:
+    if not isinstance(raw_note, Mapping):
+        return "笔记已保存。"
+    if operation == "read_note":
+        return "\n".join(
+            [
+                f"笔记：{str(raw_note.get('title') or '')}",
+                f"创建时间：{_format_note_datetime(str(raw_note.get('created_at') or ''))}",
+                "内容：",
+                str(raw_note.get("content") or ""),
+            ]
+        )
+    return "笔记已保存。"
+
+
+def _format_notes(raw_notes: object) -> str:
+    if not isinstance(raw_notes, list):
+        return "当前共有 0 条笔记："
+    lines = [f"当前共有 {len(raw_notes)} 条笔记："]
+    for raw_note in raw_notes:
+        if not isinstance(raw_note, Mapping):
+            continue
+        note_id = str(raw_note.get("note_id") or "")
+        title = str(raw_note.get("title") or "")
+        created_at = _format_note_datetime(str(raw_note.get("created_at") or ""))
+        lines.append(f"- {note_id}｜{title}｜{created_at}")
+    return "\n".join(lines)
+
+
+def _format_note_datetime(raw_value: str) -> str:
+    try:
+        current = datetime.fromisoformat(raw_value)
+    except ValueError:
+        return raw_value
+    return f"{current.year}年{current.month}月{current.day}日 {current.hour:02d}:{current.minute:02d}"
+
+
+def _preview_text(value: str, *, max_chars: int = 80) -> str:
+    text = " ".join(str(value).split())
+    if len(text) <= max_chars:
+        return text
+    return f"{text[:max_chars]}..."

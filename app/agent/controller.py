@@ -38,6 +38,10 @@ class AgentController(QObject):
     def state(self) -> AgentState:
         return self._state
 
+    @property
+    def has_pending_confirmation(self) -> bool:
+        return self._pending_call is not None
+
     def run(self, request: AgentRequest) -> AgentRunResult:
         if self._pending_call is not None:
             return self._error_result(
@@ -92,13 +96,13 @@ class AgentController(QObject):
     def confirm(self, call_id: str) -> AgentRunResult:
         if self._pending_call is None:
             return self._error_result(
-                "agent_no_pending_confirmation",
-                "No Agent tool call is awaiting confirmation.",
+                "agent_confirmation_invalid",
+                "Agent confirmation is no longer valid.",
             )
         if self._pending_call.call_id != call_id:
             return self._error_result(
-                "agent_confirmation_mismatch",
-                "Confirmation did not match the pending tool call.",
+                "agent_confirmation_invalid",
+                "Agent confirmation is no longer valid.",
             )
         call = self._pending_call
         self._pending_call = None
@@ -109,13 +113,13 @@ class AgentController(QObject):
     def reject(self, call_id: str) -> AgentRunResult:
         if self._pending_call is None:
             return self._error_result(
-                "agent_no_pending_confirmation",
-                "No Agent tool call is awaiting confirmation.",
+                "agent_confirmation_invalid",
+                "Agent confirmation is no longer valid.",
             )
         if self._pending_call.call_id != call_id:
             return self._error_result(
-                "agent_confirmation_mismatch",
-                "Confirmation did not match the pending tool call.",
+                "agent_confirmation_invalid",
+                "Agent confirmation is no longer valid.",
             )
         self._pending_call = None
         self._set_state(AgentState.CANCELLED)

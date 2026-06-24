@@ -158,7 +158,7 @@ def test_confirm_executes_only_matching_pending_call():
     result = controller.confirm("side-1")
 
     assert wrong.success is False
-    assert wrong.error_code == "agent_confirmation_mismatch"
+    assert wrong.error_code == "agent_confirmation_invalid"
     assert result.success is True
     assert [stored.call_id for stored in tool.calls] == ["side-1"]
     assert controller.state is AgentState.IDLE
@@ -176,7 +176,7 @@ def test_cancel_ignores_late_confirmation():
     result = controller.confirm("side-1")
 
     assert result.success is False
-    assert result.error_code == "agent_no_pending_confirmation"
+    assert result.error_code == "agent_confirmation_invalid"
     assert tool.calls == []
 
 

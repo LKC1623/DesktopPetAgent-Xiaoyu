@@ -15,6 +15,7 @@ def test_agent_window_static_text_is_chinese(qapp):
     assert window.title_label.text() == "小雨 Agent 控制台"
     assert window.run_button.text() == "执行"
     assert window.cancel_button.text() == "取消"
+    assert window.confirm_button.text() == "确认一次"
     assert window.command_input.placeholderText() == (
         "输入任务，例如：帮我算一下 18 * (35 + 7)"
     )

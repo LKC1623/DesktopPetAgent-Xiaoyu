@@ -146,7 +146,7 @@ class AgentWindow(QWidget):
         self.run_button.setEnabled(False)
         self.cancel_button.setEnabled(True)
         self.set_status("等待确认")
-        self.confirmation_label.setText(f"{tool_name}: {summary}")
+        self.confirmation_label.setText(summary)
         self.confirmation_panel.show()
 
     def clear_confirmation(self) -> None:

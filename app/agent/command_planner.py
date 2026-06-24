@@ -51,6 +51,46 @@ class CommandAgentPlanner(AgentPlanner):
             return self._single_read_only_call("current_time")
         if normalized in {"/tools", "/help"}:
             return self._single_read_only_call("list_capabilities")
+        if normalized == "/notes":
+            return self._single_read_only_call("list_notes")
+        if normalized == "/note":
+            subcommand, _, value = tail.strip().partition(" ")
+            if subcommand.lower() == "add":
+                content = value.strip()
+                if not content:
+                    return self._error(
+                        "agent_note_content_empty",
+                        "Note content is empty.",
+                    )
+                return AgentPlan(
+                    tool_calls=[
+                        ToolCall(
+                            call_id="command-1",
+                            tool_name="create_note",
+                            arguments={"content": content},
+                            risk=ToolRisk.LOCAL_SIDE_EFFECT,
+                            user_confirmation_required=True,
+                        )
+                    ]
+                )
+            if subcommand.lower() == "show":
+                note_id = value.strip()
+                if not note_id:
+                    return self._error(
+                        "agent_note_not_found",
+                        "Note id is missing.",
+                    )
+                return AgentPlan(
+                    tool_calls=[
+                        ToolCall(
+                            call_id="command-1",
+                            tool_name="read_note",
+                            arguments={"note_id": note_id},
+                            risk=ToolRisk.READ_ONLY,
+                            user_confirmation_required=False,
+                        )
+                    ]
+                )
         return self._error(
             "agent_command_unknown",
             f"Unknown Agent command: {head}",

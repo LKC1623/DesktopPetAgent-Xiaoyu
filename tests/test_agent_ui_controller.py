@@ -92,7 +92,7 @@ def test_cancel_button_calls_agent_controller_cancel(qapp):
 
     assert window.status_label.text() == "已取消"
     assert tool.calls == []
-    assert agent_controller.confirm("side-1").error_code == "agent_no_pending_confirmation"
+    assert agent_controller.confirm("side-1").error_code == "agent_confirmation_invalid"
 
 
 def test_confirmation_accept_executes_exact_pending_call(qapp):
