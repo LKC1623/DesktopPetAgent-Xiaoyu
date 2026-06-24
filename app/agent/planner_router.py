@@ -42,6 +42,12 @@ class AgentPlannerRouter(AgentPlanner):
         )
         if prompt.startswith("/"):
             return self._command_planner.plan(clean_request)
+        note_gate_error = self._note_gate_error(prompt)
+        if note_gate_error:
+            return AgentPlan(
+                error_code=note_gate_error,
+                safe_summary="Natural-language note planning is not enabled.",
+            )
         if not self._config.natural_language_enabled:
             return AgentPlan(
                 error_code="agent_natural_language_disabled",
@@ -61,3 +67,48 @@ class AgentPlannerRouter(AgentPlanner):
         if self._cached_natural_language_planner is None:
             self._cached_natural_language_planner = self._natural_language_planner_factory()
         return self._cached_natural_language_planner
+
+    def _note_gate_error(self, prompt: str) -> str:
+        if not _looks_like_note_prompt(prompt):
+            return ""
+        if not self._config.natural_language_enabled or self._config.provider != "deepseek":
+            return "agent_note_planning_disabled"
+        if _looks_like_note_create_prompt(prompt) and not self._config.note_create_enabled:
+            return "agent_note_create_planning_disabled"
+        if _looks_like_note_read_prompt(prompt) and not self._config.note_read_tools_enabled:
+            return "agent_note_planning_disabled"
+        return ""
+
+
+def _looks_like_note_prompt(prompt: str) -> bool:
+    return _looks_like_note_create_prompt(prompt) or _looks_like_note_read_prompt(prompt)
+
+
+def _looks_like_note_create_prompt(prompt: str) -> bool:
+    lowered = prompt.strip().lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "帮我记一下",
+            "记录一下",
+            "保存为笔记",
+            "保存笔记",
+            "create note",
+            "save note",
+        )
+    )
+
+
+def _looks_like_note_read_prompt(prompt: str) -> bool:
+    lowered = prompt.strip().lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "列出我的笔记",
+            "列出笔记",
+            "我的笔记",
+            "读取笔记",
+            "show note",
+            "list notes",
+        )
+    )
