@@ -38,6 +38,8 @@ class ToolCall:
 @dataclass(frozen=True)
 class AgentPlan:
     tool_calls: tuple[ToolCall, ...] | list[ToolCall] = ()
+    error_code: str = ""
+    safe_summary: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tool_calls", tuple(self.tool_calls))

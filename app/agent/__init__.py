@@ -1,4 +1,5 @@
 from app.agent.contracts import AgentPlanner, AgentTool
+from app.agent.command_planner import CommandAgentPlanner
 from app.agent.controller import AgentController
 from app.agent.fakes import FakeAgentPlanner
 from app.agent.models import (
@@ -21,6 +22,7 @@ __all__ = [
     "AgentRunResult",
     "AgentState",
     "AgentTool",
+    "CommandAgentPlanner",
     "FakeAgentPlanner",
     "ToolCall",
     "ToolRegistry",

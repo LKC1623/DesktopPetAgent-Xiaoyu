@@ -115,6 +115,11 @@ class AgentController(QObject):
         return result
 
     def _validate_plan(self, plan: AgentPlan) -> AgentRunResult | None:
+        if plan.error_code:
+            return self._error_result(
+                plan.error_code,
+                plan.safe_summary or "Agent command could not be planned safely.",
+            )
         if len(plan.tool_calls) > self._max_tool_calls:
             return self._error_result(
                 "agent_tool_call_budget_exceeded",
