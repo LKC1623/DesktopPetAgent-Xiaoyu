@@ -132,7 +132,7 @@ class AgentUiController(QObject):
     def _start_async_planning(self, request: AgentRequest) -> AgentRunResult:
         self._active_planning_request_id = request.request_id
         self.window.set_running(True)
-        self.window.set_status("正在规划……")
+        self.window.set_status(localize_agent_state(AgentState.PLANNING))
         task = AgentPlannerTask(
             request_id=request.request_id,
             request=request,
@@ -158,6 +158,8 @@ class AgentUiController(QObject):
         if not isinstance(plan, AgentPlan):
             return
         result = self.agent_controller.run_plan(plan)
+        if result.error_code == "agent_confirmation_required":
+            return
         self._render_result(result)
 
     def _on_window_closed(self) -> None:
@@ -212,6 +214,7 @@ def build_default_agent_ui_controller(
             model=model,
             timeout_seconds=planner_config.timeout_seconds,
             max_tool_calls=planner_config.max_tool_calls,
+            tool_exposure_config=planner_config,
         )
 
     planner_router = AgentPlannerRouter(

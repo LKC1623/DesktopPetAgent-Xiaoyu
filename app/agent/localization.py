@@ -47,6 +47,12 @@ ERROR_TEXT = {
     "agent_natural_language_disabled": (
         "自然语言任务规划尚未启用。你仍然可以使用 /calc、/time、/tools 或 /help。"
     ),
+    "agent_note_planning_disabled": (
+        "自然语言笔记功能尚未启用。你可以使用 /note add 完全离线保存笔记。"
+    ),
+    "agent_note_create_planning_disabled": (
+        "自然语言创建笔记尚未启用。你可以使用 /note add 完全离线保存。"
+    ),
     "agent_planner_provider_unsupported": "当前配置的 Agent 规划服务不可用。",
     "deepseek_missing_api_key": "尚未配置 DeepSeek API Key。",
     "agent_no_supported_tool": (
@@ -154,15 +160,32 @@ def format_agent_result_error(error_code: str) -> str:
 def format_tool_confirmation(call: ToolCall) -> str:
     if call.tool_name == "create_note":
         content = str(call.arguments.get("content") or "")
+        title = str(call.arguments.get("title") or "").strip() or "无标题"
         preview = _preview_text(content)
-        return "\n".join(
-            [
-                "准备保存一条本地笔记",
-                f"内容长度：{len(content)}",
-                f"内容预览：{preview}",
-                "风险：会在本机创建数据",
-            ]
-        )
+        lines = [
+            "准备保存一条本地笔记",
+            f"标题：{_preview_text(title)}",
+            f"内容长度：{len(content)}",
+            f"内容预览：{preview}",
+            "风险：会在本机创建数据",
+        ]
+        if call.call_id.startswith("deepseek-"):
+            lines.extend(
+                [
+                    "说明：",
+                    "这条自然语言请求已发送到 DeepSeek 用于选择工具。",
+                    "笔记只会在你点击“确认一次”后保存到本机。",
+                ]
+            )
+        else:
+            lines.extend(
+                [
+                    "说明：",
+                    "使用 /note add 可以完全离线保存笔记。",
+                    "笔记只会在你点击“确认一次”后保存到本机。",
+                ]
+            )
+        return "\n".join(lines)
     risk_text = "会在本机创建数据" if call.risk is ToolRisk.LOCAL_SIDE_EFFECT else "需要确认"
     return "\n".join(
         [

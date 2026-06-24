@@ -80,7 +80,7 @@ def test_enabled_natural_language_uses_background_planner_task(qapp):
     result = window.agent_ui_controller.submit_command("现在几点？")
 
     assert result.error_code == "agent_planning_started"
-    assert window.status_label.text() == "正在规划……"
+    assert window.status_label.text() == "正在理解你的任务……"
     assert len(tasks) == 1
     assert natural_planner.requests == []
 

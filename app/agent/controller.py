@@ -166,6 +166,16 @@ class AgentController(QObject):
                         error_code="agent_tool_not_found",
                     )
                 )
+            argument_error = tool.validate_arguments(call.arguments)
+            if argument_error:
+                return self._finish_from_tool_result(
+                    ToolResult(
+                        call_id=call.call_id,
+                        success=False,
+                        safe_summary="Tool arguments are invalid.",
+                        error_code=argument_error,
+                    )
+                )
             if tool.risk is not ToolRisk.READ_ONLY:
                 self._pending_call = call
                 self._set_state(AgentState.AWAITING_CONFIRMATION)
