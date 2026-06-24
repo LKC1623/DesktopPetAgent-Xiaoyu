@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import subprocess
 import sys
+import inspect
+import subprocess
 from pathlib import Path
 
 from test_agent_controller import make_call, make_controller
@@ -61,12 +62,14 @@ def test_importing_agent_does_not_import_voice_qt_multimedia_or_gemini():
     assert result.stdout.splitlines() == ["False", "False", "False"]
 
 
-def test_text_chat_module_does_not_import_agent():
-    source = (Path(__file__).resolve().parents[1] / "app" / "controller.py").read_text(
-        encoding="utf-8"
-    )
+def test_text_chat_send_methods_do_not_call_agent():
+    from app.controller import AppController
 
-    assert "app.agent" not in source
+    submit_text_source = inspect.getsource(AppController._submit_text_message)
+    submit_user_source = inspect.getsource(AppController.submit_user_message)
+
+    assert "agent" not in submit_text_source.lower()
+    assert "agent" not in submit_user_source.lower()
 
 
 def test_agent_runtime_does_not_read_env_or_memory():

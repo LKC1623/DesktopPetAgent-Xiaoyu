@@ -4,11 +4,13 @@ import logging
 from PySide6.QtTest import QSignalSpy
 
 from app.global_hotkey import (
+    AGENT_HOTKEY_ID,
     DEFAULT_HOTKEY_ID,
     DEFAULT_MODIFIERS,
     MOD_ALT,
     MOD_CONTROL,
     MOD_NOREPEAT,
+    VK_A,
     VK_SPACE,
     WM_HOTKEY,
     GlobalHotkeyManager,
@@ -59,7 +61,8 @@ def test_default_shortcut_is_ctrl_alt_space_without_repeat(qapp):
 
     assert DEFAULT_MODIFIERS == MOD_CONTROL | MOD_ALT | MOD_NOREPEAT
     assert backend.register_calls == [
-        (DEFAULT_HOTKEY_ID, DEFAULT_MODIFIERS, VK_SPACE)
+        (DEFAULT_HOTKEY_ID, DEFAULT_MODIFIERS, VK_SPACE),
+        (AGENT_HOTKEY_ID, DEFAULT_MODIFIERS, VK_A),
     ]
     assert event_host.installed_filters == [manager.native_event_filter]
     manager.unregister()
@@ -80,9 +83,25 @@ def test_matching_hotkey_event_emits_activated_without_consuming_event(qapp):
     manager.unregister()
 
 
+def test_agent_hotkey_event_emits_agent_signal_without_consuming_event(qapp):
+    manager = build_manager(qapp)
+    activated = QSignalSpy(manager.agent_activated)
+    manager.register()
+
+    handled = manager.native_event_filter.dispatch_message(
+        WM_HOTKEY,
+        AGENT_HOTKEY_ID,
+    )
+
+    assert handled is False
+    assert activated.count() == 1
+    manager.unregister()
+
+
 def test_unrelated_message_and_hotkey_id_do_not_emit(qapp):
     manager = build_manager(qapp)
     activated = QSignalSpy(manager.activated)
+    agent_activated = QSignalSpy(manager.agent_activated)
     manager.register()
 
     assert not manager.native_event_filter.dispatch_message(
@@ -91,10 +110,11 @@ def test_unrelated_message_and_hotkey_id_do_not_emit(qapp):
     )
     assert not manager.native_event_filter.dispatch_message(
         WM_HOTKEY,
-        DEFAULT_HOTKEY_ID + 1,
+        DEFAULT_HOTKEY_ID + 99,
     )
 
     assert activated.count() == 0
+    assert agent_activated.count() == 0
     manager.unregister()
 
 
@@ -124,7 +144,7 @@ def test_register_is_idempotent_and_installs_filter_once(qapp):
     assert manager.register()
     assert manager.register()
 
-    assert len(backend.register_calls) == 1
+    assert len(backend.register_calls) == 2
     assert event_host.installed_filters == [manager.native_event_filter]
     manager.unregister()
 
@@ -156,7 +176,7 @@ def test_unregister_is_idempotent_and_removes_filter_once(qapp):
     manager.unregister()
     manager.unregister()
 
-    assert backend.unregister_calls == [DEFAULT_HOTKEY_ID]
+    assert backend.unregister_calls == [DEFAULT_HOTKEY_ID, AGENT_HOTKEY_ID]
     assert event_host.removed_filters == [manager.native_event_filter]
     assert not manager.is_registered
 
@@ -171,6 +191,6 @@ def test_failed_registration_can_be_retried_without_unregister_call(qapp):
     assert manager.register()
     manager.unregister()
 
-    assert len(backend.register_calls) == 2
-    assert backend.unregister_calls == [DEFAULT_HOTKEY_ID]
+    assert len(backend.register_calls) == 3
+    assert backend.unregister_calls == [DEFAULT_HOTKEY_ID, AGENT_HOTKEY_ID]
     assert len(event_host.installed_filters) == 1

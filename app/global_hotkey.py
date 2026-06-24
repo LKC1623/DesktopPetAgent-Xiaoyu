@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import sys
+from collections.abc import Callable
 from typing import Protocol
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QCoreApplication, QObject, Signal
@@ -14,7 +15,9 @@ MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
 MOD_NOREPEAT = 0x4000
 VK_SPACE = 0x20
+VK_A = 0x41
 DEFAULT_HOTKEY_ID = 0x4450
+AGENT_HOTKEY_ID = 0x4451
 DEFAULT_MODIFIERS = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT
 
 _WINDOWS_EVENT_TYPES = {
@@ -110,12 +113,11 @@ class _WindowsMessage(ctypes.Structure):
 
 
 class _NativeHotkeyEventFilter(QAbstractNativeEventFilter):
-    """Translate only the configured WM_HOTKEY into a local callback."""
+    """Translate configured WM_HOTKEY messages into local callbacks."""
 
-    def __init__(self, hotkey_id: int, callback) -> None:
+    def __init__(self, callbacks: dict[int, Callable[[], None]]) -> None:
         super().__init__()
-        self._hotkey_id = hotkey_id
-        self._callback = callback
+        self._callbacks = dict(callbacks)
 
     def nativeEventFilter(self, event_type, message):
         try:
@@ -138,15 +140,17 @@ class _NativeHotkeyEventFilter(QAbstractNativeEventFilter):
         return False, 0
 
     def dispatch_message(self, message_code: int, hotkey_id: int) -> bool:
-        if message_code == WM_HOTKEY and hotkey_id == self._hotkey_id:
-            self._callback()
+        callback = self._callbacks.get(hotkey_id)
+        if message_code == WM_HOTKEY and callback is not None:
+            callback()
         return False
 
 
 class GlobalHotkeyManager(QObject):
-    """Register one app shortcut and emit when its native event arrives."""
+    """Register app shortcuts and emit when their native events arrive."""
 
     activated = Signal()
+    agent_activated = Signal()
 
     def __init__(
         self,
@@ -159,9 +163,12 @@ class GlobalHotkeyManager(QObject):
         self._backend = backend or self._default_backend()
         self._event_host = event_host or application
         self._is_registered = False
+        self._registered_hotkey_ids: list[int] = []
         self.native_event_filter = _NativeHotkeyEventFilter(
-            DEFAULT_HOTKEY_ID,
-            self.activated.emit,
+            {
+                DEFAULT_HOTKEY_ID: self.activated.emit,
+                AGENT_HOTKEY_ID: self.agent_activated.emit,
+            }
         )
 
     @property
@@ -171,29 +178,20 @@ class GlobalHotkeyManager(QObject):
     def register(self) -> bool:
         if self._is_registered:
             return True
-        try:
-            registered = self._backend.register(
-                DEFAULT_HOTKEY_ID,
-                DEFAULT_MODIFIERS,
-                VK_SPACE,
-            )
-        except (AttributeError, OSError):
-            registered = False
-        if not registered:
-            LOGGER.warning(
-                "Global shortcut registration failed; "
-                "Quick Chat remains available without it."
-            )
+        self._registered_hotkey_ids = []
+        if not self._register_hotkey(DEFAULT_HOTKEY_ID, VK_SPACE):
             return False
+        if not self._register_hotkey(AGENT_HOTKEY_ID, VK_A):
+            LOGGER.warning(
+                "Agent Console global shortcut registration failed; "
+                "the console remains available without it."
+            )
         try:
             self._event_host.installNativeEventFilter(
                 self.native_event_filter
             )
         except (AttributeError, RuntimeError):
-            try:
-                self._backend.unregister(DEFAULT_HOTKEY_ID)
-            except (AttributeError, OSError):
-                pass
+            self._release_registered_hotkeys()
             LOGGER.warning(
                 "Global shortcut event filter could not be installed; "
                 "Quick Chat remains available without it."
@@ -212,10 +210,34 @@ class GlobalHotkeyManager(QObject):
             )
         except (AttributeError, RuntimeError):
             LOGGER.warning("Global shortcut event filter removal failed.")
+        self._release_registered_hotkeys()
+
+    def _register_hotkey(self, hotkey_id: int, virtual_key: int) -> bool:
         try:
-            self._backend.unregister(DEFAULT_HOTKEY_ID)
+            registered = self._backend.register(
+                hotkey_id,
+                DEFAULT_MODIFIERS,
+                virtual_key,
+            )
         except (AttributeError, OSError):
-            LOGGER.warning("Global shortcut release failed.")
+            registered = False
+        if not registered:
+            if hotkey_id == DEFAULT_HOTKEY_ID:
+                LOGGER.warning(
+                    "Global shortcut registration failed; "
+                    "Quick Chat remains available without it."
+                )
+            return False
+        self._registered_hotkey_ids.append(hotkey_id)
+        return True
+
+    def _release_registered_hotkeys(self) -> None:
+        for hotkey_id in list(self._registered_hotkey_ids):
+            try:
+                self._backend.unregister(hotkey_id)
+            except (AttributeError, OSError):
+                LOGGER.warning("Global shortcut release failed.")
+        self._registered_hotkey_ids = []
 
     @staticmethod
     def _default_backend() -> HotkeyBackend:

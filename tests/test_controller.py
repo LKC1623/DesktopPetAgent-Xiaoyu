@@ -16,6 +16,7 @@ from ai.llm_config import LLMConfig
 from ai.memory_manager import MemoryManager
 from app.controller import AppController
 from app.global_hotkey import (
+    AGENT_HOTKEY_ID,
     DEFAULT_HOTKEY_ID,
     GlobalHotkeyManager,
     WM_HOTKEY,
@@ -114,6 +115,7 @@ def build_controller(
     llm_config=None,
     chat_history_manager=None,
     global_hotkey_manager=None,
+    agent_ui_controller=None,
 ):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
@@ -130,6 +132,7 @@ def build_controller(
         ui_preferences_manager=ui_manager,
         chat_history_manager=history_manager,
         global_hotkey_manager=hotkey_manager,
+        agent_ui_controller=agent_ui_controller,
         llm_client=llm_client,
         llm_config=test_llm_config,
     )
@@ -1070,7 +1073,7 @@ def test_controller_start_registers_hotkey_and_keeps_quick_chat_hidden(
 
     controller.start()
 
-    assert len(backend.register_calls) == 1
+    assert len(backend.register_calls) == 2
     assert len(event_host.installed_filters) == 1
     assert not controller.quick_chat_window.isVisible()
     controller.desktop_pet_window.hide()
@@ -1310,6 +1313,6 @@ def test_application_shutdown_unregisters_hotkey(qapp, tmp_path):
     qapp.aboutToQuit.emit()
     qapp.processEvents()
 
-    assert backend.unregister_calls == [DEFAULT_HOTKEY_ID]
+    assert backend.unregister_calls == [DEFAULT_HOTKEY_ID, AGENT_HOTKEY_ID]
     assert event_host.removed_filters == [hotkey_manager.native_event_filter]
     controller.desktop_pet_window.hide()
