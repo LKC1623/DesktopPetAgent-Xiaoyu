@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import os
 import uuid
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QThreadPool
 
-from ai.agent_planner_config import AgentPlannerConfig, load_agent_planner_config
+from ai.agent_planner_config import AgentPlannerConfig
 from ai.llm_config import LLMConfig, DEFAULT_DEEPSEEK_BASE_URL
 from app.agent.command_planner import CommandAgentPlanner
 from app.agent.controller import AgentController
@@ -173,9 +172,9 @@ def build_default_agent_ui_controller(
     registry.register(CalculatorTool())
     registry.register(CurrentTimeTool())
     registry.register(ListCapabilitiesTool(registry))
-    planner_config = agent_planner_config or load_agent_planner_config(env_path=None)
+    planner_config = agent_planner_config or AgentPlannerConfig()
     command_planner = CommandAgentPlanner()
-    active_llm_config = llm_config or LLMConfig.from_environment(os.environ)
+    active_llm_config = llm_config or LLMConfig()
 
     def natural_language_planner_factory() -> DeepSeekAgentPlanner:
         model = planner_config.model or active_llm_config.deepseek_model

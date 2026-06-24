@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, QThreadPool, Slot
 from PySide6.QtWidgets import QApplication
 
 from ai.chat_history import ChatHistoryManager
+from ai.agent_planner_config import AgentPlannerConfig
 from ai.llm_client import (
     BaseLLMClient,
     LLMMessage,
@@ -54,6 +55,7 @@ class AppController(QObject):
         llm_config: LLMConfig | None = None,
         thread_pool: QThreadPool | None = None,
         agent_ui_controller: AgentUiController | None = None,
+        agent_planner_config: AgentPlannerConfig | None = None,
     ) -> None:
         super().__init__()
         self.application = application
@@ -67,14 +69,19 @@ class AppController(QObject):
         self.global_hotkey_manager = (
             global_hotkey_manager or GlobalHotkeyManager(application)
         )
-        self.agent_ui_controller = (
-            agent_ui_controller or build_default_agent_ui_controller()
-        )
         profile = self.memory_manager.load_profile()
         ui_preferences = self.ui_preferences_manager.load_preferences()
         persisted_history = self.chat_history_manager.load()
         self._profile = dict(profile)
         self.llm_config = llm_config or load_llm_config()
+        self.agent_planner_config = agent_planner_config or AgentPlannerConfig()
+        self.agent_ui_controller = (
+            agent_ui_controller
+            or build_default_agent_ui_controller(
+                agent_planner_config=self.agent_planner_config,
+                llm_config=self.llm_config,
+            )
+        )
         self.llm_client = llm_client or create_llm_client(self.llm_config)
         self.prompt_builder = prompt_builder or PromptBuilder()
         self.thread_pool = thread_pool or QThreadPool.globalInstance()

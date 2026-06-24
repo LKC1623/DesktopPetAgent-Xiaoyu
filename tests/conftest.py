@@ -4,6 +4,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import httpx
 import pytest
+from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import QApplication
 
 
@@ -28,3 +29,8 @@ def block_unmocked_httpx_requests(monkeypatch):
 def qapp():
     application = QApplication.instance() or QApplication([])
     yield application
+    QThreadPool.globalInstance().waitForDone(1000)
+    for widget in QApplication.topLevelWidgets():
+        widget.close()
+        widget.deleteLater()
+    application.processEvents()

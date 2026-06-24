@@ -149,6 +149,16 @@ class DeepSeekAgentPlanner(AgentPlanner):
             )
         except DeepSeekPlannerTimeout:
             return self._error("agent_planner_timeout", "Agent planner timed out safely.")
+        except DeepSeekPlannerClientError as error:
+            if str(error) == "deepseek_missing_api_key":
+                return self._error(
+                    "deepseek_missing_api_key",
+                    "DeepSeek planner API key is not configured.",
+                )
+            return self._error(
+                "agent_planner_provider_error",
+                "Agent planner provider failed safely.",
+            )
         except Exception:
             return self._error("agent_planner_failed", "Agent planner failed safely.")
 

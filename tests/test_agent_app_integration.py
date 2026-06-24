@@ -4,6 +4,9 @@ from PySide6.QtCore import QObject
 from PySide6.QtTest import QTest
 from PySide6.QtCore import Qt
 
+from ai.agent_planner_config import AgentPlannerConfig
+from ai.llm_config import LLMConfig
+from app.agent import AgentRequest
 from app.global_hotkey import AGENT_HOTKEY_ID, DEFAULT_HOTKEY_ID, WM_HOTKEY
 from test_controller import (
     RecordingClient,
@@ -143,4 +146,56 @@ def test_application_quit_cancels_agent_console(qapp, tmp_path):
     qapp.aboutToQuit.emit()
 
     assert agent_ui.cancel_calls == 1
+    controller.desktop_pet_window.hide()
+
+
+def test_app_controller_injects_agent_planner_config_into_default_console(qapp, tmp_path):
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(),
+        agent_planner_config=AgentPlannerConfig(
+            natural_language_enabled=True,
+            provider="deepseek",
+            model="agent-model",
+        ),
+        llm_config=LLMConfig(
+            provider="deepseek",
+            raw_provider="deepseek",
+            deepseek_api_key="",
+            deepseek_model="llm-model",
+        ),
+    )
+
+    router = controller.agent_ui_controller.planner_router
+
+    assert router.config.natural_language_enabled is True
+    assert router.config.provider == "deepseek"
+    assert router.is_async_planning_request(AgentRequest(prompt="现在几点？")) is True
+    controller.desktop_pet_window.hide()
+
+
+def test_enabled_deepseek_without_key_reports_missing_key_not_disabled(qapp, tmp_path):
+    controller, _ = build_controller(
+        qapp,
+        tmp_path,
+        RecordingClient(),
+        agent_planner_config=AgentPlannerConfig(
+            natural_language_enabled=True,
+            provider="deepseek",
+        ),
+        llm_config=LLMConfig(
+            provider="deepseek",
+            raw_provider="deepseek",
+            deepseek_api_key="",
+            deepseek_model="llm-model",
+        ),
+    )
+
+    plan = controller.agent_ui_controller.planner_router.plan(
+        AgentRequest(prompt="现在几点？")
+    )
+
+    assert plan.error_code == "deepseek_missing_api_key"
+    assert "TEST_KEY" not in plan.safe_summary
     controller.desktop_pet_window.hide()

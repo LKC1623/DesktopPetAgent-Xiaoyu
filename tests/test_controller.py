@@ -116,6 +116,7 @@ def build_controller(
     chat_history_manager=None,
     global_hotkey_manager=None,
     agent_ui_controller=None,
+    agent_planner_config=None,
 ):
     manager = MemoryManager(tmp_path / "profile.json")
     ui_manager = UiPreferencesManager(tmp_path / "ui_preferences.json")
@@ -133,6 +134,7 @@ def build_controller(
         chat_history_manager=history_manager,
         global_hotkey_manager=hotkey_manager,
         agent_ui_controller=agent_ui_controller,
+        agent_planner_config=agent_planner_config,
         llm_client=llm_client,
         llm_config=test_llm_config,
     )
