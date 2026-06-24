@@ -1,10 +1,19 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QObject
+import os
+import uuid
+from collections.abc import Callable
 
+from PySide6.QtCore import QObject, QThreadPool
+
+from ai.agent_planner_config import AgentPlannerConfig, load_agent_planner_config
+from ai.llm_config import LLMConfig, DEFAULT_DEEPSEEK_BASE_URL
 from app.agent.command_planner import CommandAgentPlanner
 from app.agent.controller import AgentController
-from app.agent.models import AgentRequest, AgentRunResult, ToolCall
+from app.agent.deepseek_planner import DeepSeekAgentPlanner, DeepSeekToolPlanningClient
+from app.agent.models import AgentPlan, AgentRequest, AgentRunResult, ToolCall
+from app.agent.planner_router import AgentPlannerRouter
+from app.agent.planner_worker import AgentPlannerTask
 from app.agent.registry import ToolRegistry
 from app.agent.state import AgentState
 from app.agent.tools.calculator import CalculatorTool
@@ -19,15 +28,24 @@ class AgentUiController(QObject):
         *,
         window: AgentWindow,
         agent_controller: AgentController,
+        planner_router: AgentPlannerRouter | None = None,
+        thread_pool: QThreadPool | None = None,
+        planner_task_runner: Callable[[AgentPlannerTask], None] | None = None,
     ) -> None:
         super().__init__(window)
         self.window = window
         self.agent_controller = agent_controller
+        self.planner_router = planner_router
+        self.thread_pool = thread_pool or QThreadPool.globalInstance()
+        self._planner_task_runner = planner_task_runner or self.thread_pool.start
         self._accept_results = True
+        self._active_planning_request_id = ""
+        self._active_planner_tasks: dict[str, AgentPlannerTask] = {}
         self.window.agent_ui_controller = self
 
         self.window.command_submitted.connect(self.submit_command)
         self.window.cancel_requested.connect(self.cancel)
+        self.window.closed.connect(self._on_window_closed)
         self.window.confirmation_accepted.connect(self.confirm)
         self.window.confirmation_rejected.connect(self.reject)
         self.agent_controller.state_changed.connect(self._on_state_changed)
@@ -37,9 +55,26 @@ class AgentUiController(QObject):
         self.window.show_and_focus()
 
     def submit_command(self, command: str) -> AgentRunResult:
+        if self._active_planning_request_id:
+            return AgentRunResult(
+                success=False,
+                safe_summary="An Agent run is already active.",
+                error_code="agent_run_in_progress",
+            )
         self._accept_results = True
+        request_id = uuid.uuid4().hex
+        request = AgentRequest(prompt=command, request_id=request_id)
+        if self.planner_router is not None:
+            if self.planner_router.is_async_planning_request(request):
+                return self._start_async_planning(request)
+            self.window.set_running(True)
+            result = self.agent_controller.run_plan(
+                self.planner_router.plan(request)
+            )
+            self._render_result(result)
+            return result
         self.window.set_running(True)
-        result = self.agent_controller.run(AgentRequest(prompt=command))
+        result = self.agent_controller.run(request)
         if result.error_code == "agent_confirmation_required":
             return result
         self._render_result(result)
@@ -47,6 +82,8 @@ class AgentUiController(QObject):
 
     def cancel(self) -> AgentRunResult:
         self._accept_results = False
+        self._active_planning_request_id = ""
+        self._active_planner_tasks.clear()
         result = self.agent_controller.cancel()
         self.window.show_cancelled(result.safe_summary)
         return result
@@ -75,6 +112,41 @@ class AgentUiController(QObject):
         summary = f"Run {call.tool_name} with explicit one-time approval."
         self.window.show_confirmation(call.call_id, call.tool_name, summary)
 
+    def _start_async_planning(self, request: AgentRequest) -> AgentRunResult:
+        self._active_planning_request_id = request.request_id
+        self.window.set_running(True)
+        self.window.set_status("Planning")
+        task = AgentPlannerTask(
+            request_id=request.request_id,
+            request=request,
+            planner=self.planner_router,
+            timeout_seconds=self.planner_router.config.timeout_seconds,
+        )
+        self._active_planner_tasks[request.request_id] = task
+        task.signals.completed.connect(self._on_planner_completed)
+        self._planner_task_runner(task)
+        return AgentRunResult(
+            success=False,
+            safe_summary="Agent planner started.",
+            error_code="agent_planning_started",
+        )
+
+    def _on_planner_completed(self, request_id: str, plan: object) -> None:
+        self._active_planner_tasks.pop(request_id, None)
+        if request_id != self._active_planning_request_id:
+            return
+        self._active_planning_request_id = ""
+        if not self._accept_results:
+            return
+        if not isinstance(plan, AgentPlan):
+            return
+        result = self.agent_controller.run_plan(plan)
+        self._render_result(result)
+
+    def _on_window_closed(self) -> None:
+        if self._active_planning_request_id:
+            self.cancel()
+
     def _render_result(self, result: AgentRunResult) -> None:
         if not self._accept_results:
             return
@@ -92,16 +164,43 @@ class AgentUiController(QObject):
         return result.safe_summary
 
 
-def build_default_agent_ui_controller() -> AgentUiController:
+def build_default_agent_ui_controller(
+    *,
+    agent_planner_config: AgentPlannerConfig | None = None,
+    llm_config: LLMConfig | None = None,
+) -> AgentUiController:
     registry = ToolRegistry()
     registry.register(CalculatorTool())
     registry.register(CurrentTimeTool())
     registry.register(ListCapabilitiesTool(registry))
+    planner_config = agent_planner_config or load_agent_planner_config(env_path=None)
+    command_planner = CommandAgentPlanner()
+    active_llm_config = llm_config or LLMConfig.from_environment(os.environ)
+
+    def natural_language_planner_factory() -> DeepSeekAgentPlanner:
+        model = planner_config.model or active_llm_config.deepseek_model
+        return DeepSeekAgentPlanner(
+            client=DeepSeekToolPlanningClient(
+                api_key=active_llm_config.deepseek_api_key,
+                base_url=active_llm_config.deepseek_base_url or DEFAULT_DEEPSEEK_BASE_URL,
+            ),
+            registry=registry,
+            model=model,
+            timeout_seconds=planner_config.timeout_seconds,
+            max_tool_calls=planner_config.max_tool_calls,
+        )
+
+    planner_router = AgentPlannerRouter(
+        command_planner=command_planner,
+        natural_language_planner_factory=natural_language_planner_factory,
+        config=planner_config,
+    )
     agent_controller = AgentController(
-        planner=CommandAgentPlanner(),
+        planner=command_planner,
         registry=registry,
     )
     return AgentUiController(
         window=AgentWindow(),
         agent_controller=agent_controller,
+        planner_router=planner_router,
     )

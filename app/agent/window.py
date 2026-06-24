@@ -19,6 +19,7 @@ class AgentWindow(QWidget):
     cancel_requested = Signal()
     confirmation_accepted = Signal(str)
     confirmation_rejected = Signal(str)
+    closed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -158,6 +159,7 @@ class AgentWindow(QWidget):
         self.command_input.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        self.closed.emit()
         self.hide()
         event.ignore()
 

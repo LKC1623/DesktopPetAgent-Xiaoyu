@@ -9,6 +9,7 @@ from app.agent.deepseek_planner import (
     ProviderToolCall,
 )
 from app.agent.planner_router import AgentPlannerRouter
+from app.agent.planner_worker import AgentPlannerTask
 from app.agent.models import (
     AgentError,
     AgentPlan,
@@ -37,6 +38,7 @@ __all__ = [
     "DeepSeekToolPlanningClient",
     "FakeAgentPlanner",
     "AgentPlannerRouter",
+    "AgentPlannerTask",
     "ProviderToolCall",
     "ToolCall",
     "ToolRegistry",

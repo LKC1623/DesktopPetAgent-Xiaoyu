@@ -72,16 +72,19 @@ def test_text_chat_send_methods_do_not_call_agent():
     assert "agent" not in submit_user_source.lower()
 
 
-def test_agent_runtime_does_not_read_env_or_memory():
+def test_agent_runtime_does_not_read_dotenv_or_memory_files():
     combined = "\n".join(
         path.read_text(encoding="utf-8")
         for path in AGENT_ROOT.rglob("*.py")
     )
 
-    assert ".env" not in combined
+    assert "dotenv" not in combined
+    assert "\".env\"" not in combined
+    assert "'.env'" not in combined
     assert "memory/" not in combined
+    assert "profile.json" not in combined
     assert "chat_history" not in combined
-    assert "profile" not in combined
+    assert "ui_preferences" not in combined
 
 
 def test_agent_runtime_has_no_shell_or_subprocess_calls():

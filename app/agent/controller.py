@@ -69,6 +69,26 @@ class AgentController(QObject):
 
         return self._execute_plan(plan)
 
+    def run_plan(self, plan: AgentPlan) -> AgentRunResult:
+        if self._pending_call is not None:
+            return self._error_result(
+                "agent_run_in_progress",
+                "An Agent run is already awaiting confirmation.",
+            )
+        if self._state not in {AgentState.IDLE, AgentState.COMPLETED, AgentState.ERROR, AgentState.CANCELLED}:
+            return self._error_result(
+                "agent_run_in_progress",
+                "An Agent run is already active.",
+            )
+        self._cancelled = False
+        validation_error = self._validate_plan(plan)
+        if validation_error is not None:
+            self._set_state(AgentState.ERROR)
+            self.result_ready.emit(validation_error)
+            self._reset_to_idle()
+            return validation_error
+        return self._execute_plan(plan)
+
     def confirm(self, call_id: str) -> AgentRunResult:
         if self._pending_call is None:
             return self._error_result(
