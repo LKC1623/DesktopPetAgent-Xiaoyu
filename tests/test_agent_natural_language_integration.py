@@ -62,8 +62,8 @@ def test_disabled_natural_language_returns_error_without_creating_deepseek(qapp)
     window.submit_current_command()
 
     assert created == []
-    assert window.status_label.text() == "Error"
-    assert "disabled" in window.result_view.toPlainText()
+    assert window.status_label.text() == "出错"
+    assert "自然语言任务规划尚未启用" in window.result_view.toPlainText()
 
 
 def test_enabled_natural_language_uses_background_planner_task(qapp):
@@ -80,15 +80,15 @@ def test_enabled_natural_language_uses_background_planner_task(qapp):
     result = window.agent_ui_controller.submit_command("现在几点？")
 
     assert result.error_code == "agent_planning_started"
-    assert window.status_label.text() == "Planning"
+    assert window.status_label.text() == "正在规划……"
     assert len(tasks) == 1
     assert natural_planner.requests == []
 
     task = tasks[0]
     task.signals.completed.emit(task.request_id, make_current_time_plan())
 
-    assert window.status_label.text() == "Completed"
-    assert "Current local time:" in window.result_view.toPlainText()
+    assert window.status_label.text() == "已完成"
+    assert "当前时间：" in window.result_view.toPlainText()
 
 
 def test_slash_command_remains_synchronous_and_offline(qapp):
@@ -104,8 +104,8 @@ def test_slash_command_remains_synchronous_and_offline(qapp):
     window.submit_current_command()
 
     assert tasks == []
-    assert window.status_label.text() == "Completed"
-    assert window.result_view.toPlainText() == "6"
+    assert window.status_label.text() == "已完成"
+    assert window.result_view.toPlainText() == "计算结果：6"
 
 
 def test_cancel_ignores_late_planner_result(qapp):
@@ -123,8 +123,8 @@ def test_cancel_ignores_late_planner_result(qapp):
     window.cancel_button.click()
     task.signals.completed.emit(task.request_id, make_current_time_plan())
 
-    assert window.status_label.text() == "Cancelled"
-    assert "Current local time:" not in window.result_view.toPlainText()
+    assert window.status_label.text() == "已取消"
+    assert "当前时间：" not in window.result_view.toPlainText()
 
 
 def test_close_window_ignores_late_planner_result(qapp):
@@ -142,7 +142,7 @@ def test_close_window_ignores_late_planner_result(qapp):
     window.close()
     task.signals.completed.emit(task.request_id, make_current_time_plan())
 
-    assert "Current local time:" not in window.result_view.toPlainText()
+    assert "当前时间：" not in window.result_view.toPlainText()
 
 
 def test_second_active_natural_language_request_is_rejected(qapp):

@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.agent.localization import AgentTextCatalog
+
 
 class AgentWindow(QWidget):
     command_submitted = Signal(str)
@@ -24,7 +26,7 @@ class AgentWindow(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("agentWindow")
-        self.setWindowTitle("Agent Console")
+        self.setWindowTitle(AgentTextCatalog.WINDOW_TITLE)
         self.setWindowFlags(
             Qt.WindowType.Window
             | Qt.WindowType.WindowStaysOnTopHint
@@ -34,10 +36,10 @@ class AgentWindow(QWidget):
 
         self.pending_confirmation_call_id = ""
 
-        self.title_label = QLabel("Agent Console")
+        self.title_label = QLabel(AgentTextCatalog.WINDOW_TITLE)
         self.title_label.setObjectName("agentTitle")
 
-        self.status_label = QLabel("Idle")
+        self.status_label = QLabel("就绪")
         self.status_label.setObjectName("agentStatus")
 
         header_layout = QHBoxLayout()
@@ -48,14 +50,14 @@ class AgentWindow(QWidget):
 
         self.command_input = QLineEdit()
         self.command_input.setObjectName("agentCommandInput")
-        self.command_input.setPlaceholderText("/help")
+        self.command_input.setPlaceholderText(AgentTextCatalog.PLACEHOLDER)
         self.command_input.returnPressed.connect(self.submit_current_command)
 
-        self.run_button = QPushButton("Run")
+        self.run_button = QPushButton(AgentTextCatalog.RUN_BUTTON)
         self.run_button.setObjectName("agentRunButton")
         self.run_button.clicked.connect(self.submit_current_command)
 
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(AgentTextCatalog.CANCEL_BUTTON)
         self.cancel_button.setObjectName("agentCancelButton")
         self.cancel_button.setEnabled(False)
         self.cancel_button.clicked.connect(self.cancel_requested.emit)
@@ -76,10 +78,10 @@ class AgentWindow(QWidget):
         self.confirmation_label = QLabel()
         self.confirmation_label.setObjectName("agentConfirmationLabel")
         self.confirmation_label.setWordWrap(True)
-        self.confirm_button = QPushButton("Allow once")
+        self.confirm_button = QPushButton(AgentTextCatalog.CONFIRM_BUTTON)
         self.confirm_button.setObjectName("agentConfirmButton")
         self.confirm_button.clicked.connect(self._accept_confirmation)
-        self.reject_button = QPushButton("Reject")
+        self.reject_button = QPushButton(AgentTextCatalog.REJECT_BUTTON)
         self.reject_button.setObjectName("agentRejectButton")
         self.reject_button.clicked.connect(self._reject_confirmation)
 
@@ -119,23 +121,23 @@ class AgentWindow(QWidget):
         self.run_button.setEnabled(not running)
         self.cancel_button.setEnabled(running)
         if running:
-            self.set_status("Running")
+            self.set_status(AgentTextCatalog.RUNNING_STATUS)
         else:
             self.clear_confirmation()
 
     def show_result(self, summary: str) -> None:
         self.set_running(False)
-        self.set_status("Completed")
+        self.set_status(AgentTextCatalog.COMPLETED_STATUS)
         self.result_view.setPlainText(summary)
 
     def show_error(self, summary: str) -> None:
         self.set_running(False)
-        self.set_status("Error")
+        self.set_status(AgentTextCatalog.ERROR_STATUS)
         self.result_view.setPlainText(summary)
 
     def show_cancelled(self, summary: str) -> None:
         self.set_running(False)
-        self.set_status("Cancelled")
+        self.set_status(AgentTextCatalog.CANCELLED_STATUS)
         self.result_view.setPlainText(summary)
 
     def show_confirmation(self, call_id: str, tool_name: str, summary: str) -> None:
@@ -143,7 +145,7 @@ class AgentWindow(QWidget):
         self.command_input.setEnabled(False)
         self.run_button.setEnabled(False)
         self.cancel_button.setEnabled(True)
-        self.set_status("Awaiting confirmation")
+        self.set_status("等待确认")
         self.confirmation_label.setText(f"{tool_name}: {summary}")
         self.confirmation_panel.show()
 

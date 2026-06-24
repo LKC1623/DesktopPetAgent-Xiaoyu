@@ -7,6 +7,7 @@ from typing import Mapping, Protocol
 import httpx
 
 from app.agent.contracts import AgentPlanner, AgentTool
+from app.agent.localization import localize_tool_description
 from app.agent.models import AgentPlan, AgentRequest, ToolCall
 from app.agent.registry import ToolRegistry, normalize_tool_name
 from app.agent.state import ToolRisk
@@ -14,8 +15,11 @@ from app.agent.state import ToolRisk
 
 SYSTEM_INSTRUCTION = (
     "You are a planner for a small desktop Agent console. "
+    "You understand Chinese and English requests. "
     "Select at most one provided read-only tool. "
-    "If no provided tool matches, return no tool call. "
+    "Do not chat freely. If no provided tool matches, return no tool call. "
+    "Do not generate multiple tool calls. "
+    "Do not execute tools. "
     "Do not answer conversationally."
 )
 
@@ -234,7 +238,7 @@ def read_only_tool_schemas(registry: ToolRegistry) -> list[dict[str, object]]:
                 "type": "function",
                 "function": {
                     "name": name,
-                    "description": tool.description,
+                    "description": localize_tool_description(name, tool.description),
                     "parameters": _parameters_schema(tool),
                 },
             }

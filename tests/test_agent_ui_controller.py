@@ -53,7 +53,7 @@ def test_command_submission_runs_agent_and_renders_result(qapp):
     window.command_input.setText("/calc 2 + 3")
     window.submit_current_command()
 
-    assert window.status_label.text() == "Completed"
+    assert window.status_label.text() == "已完成"
     assert "5" in window.result_view.toPlainText()
 
 
@@ -63,8 +63,8 @@ def test_unknown_command_renders_safe_error_without_stack_trace(qapp):
     window.command_input.setText("hello")
     window.submit_current_command()
 
-    assert window.status_label.text() == "Error"
-    assert "must start with '/'" in window.result_view.toPlainText()
+    assert window.status_label.text() == "出错"
+    assert "无法识别这个命令" in window.result_view.toPlainText()
     assert "Traceback" not in window.result_view.toPlainText()
 
 
@@ -90,7 +90,7 @@ def test_cancel_button_calls_agent_controller_cancel(qapp):
     window.submit_current_command()
     window.cancel_button.click()
 
-    assert window.status_label.text() == "Cancelled"
+    assert window.status_label.text() == "已取消"
     assert tool.calls == []
     assert agent_controller.confirm("side-1").error_code == "agent_no_pending_confirmation"
 
@@ -120,7 +120,7 @@ def test_confirmation_accept_executes_exact_pending_call(qapp):
     window.confirm_button.click()
 
     assert [stored.call_id for stored in tool.calls] == ["side-1"]
-    assert window.status_label.text() == "Completed"
+    assert window.status_label.text() == "已完成"
     assert "approved x" in window.result_view.toPlainText()
 
 
@@ -147,7 +147,7 @@ def test_confirmation_reject_does_not_execute(qapp):
     window.reject_button.click()
 
     assert tool.calls == []
-    assert window.status_label.text() == "Cancelled"
+    assert window.status_label.text() == "已取消"
 
 
 def test_window_cancel_ignores_late_result_signal(qapp):
@@ -163,7 +163,7 @@ def test_window_cancel_ignores_late_result_signal(qapp):
         )
     )
 
-    assert window.status_label.text() == "Cancelled"
+    assert window.status_label.text() == "已取消"
     assert "late result" not in window.result_view.toPlainText()
 
 

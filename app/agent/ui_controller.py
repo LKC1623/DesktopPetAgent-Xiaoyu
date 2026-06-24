@@ -10,6 +10,12 @@ from ai.llm_config import LLMConfig, DEFAULT_DEEPSEEK_BASE_URL
 from app.agent.command_planner import CommandAgentPlanner
 from app.agent.controller import AgentController
 from app.agent.deepseek_planner import DeepSeekAgentPlanner, DeepSeekToolPlanningClient
+from app.agent.localization import (
+    format_agent_help,
+    format_agent_result_error,
+    format_tool_result,
+    localize_agent_state,
+)
 from app.agent.models import AgentPlan, AgentRequest, AgentRunResult, ToolCall
 from app.agent.planner_router import AgentPlannerRouter
 from app.agent.planner_worker import AgentPlannerTask
@@ -63,6 +69,9 @@ class AgentUiController(QObject):
         self._accept_results = True
         request_id = uuid.uuid4().hex
         request = AgentRequest(prompt=command, request_id=request_id)
+        if command.strip().lower() == "/help":
+            self.window.show_result(format_agent_help())
+            return AgentRunResult(success=True, safe_summary=format_agent_help())
         if self.planner_router is not None:
             if self.planner_router.is_async_planning_request(request):
                 return self._start_async_planning(request)
@@ -101,11 +110,11 @@ class AgentUiController(QObject):
 
     def _on_state_changed(self, state: AgentState) -> None:
         if state is AgentState.PLANNING:
-            self.window.set_status("Planning")
+            self.window.set_status(localize_agent_state(state))
         elif state is AgentState.EXECUTING:
-            self.window.set_status("Executing")
+            self.window.set_status(localize_agent_state(state))
         elif state is AgentState.AWAITING_CONFIRMATION:
-            self.window.set_status("Awaiting confirmation")
+            self.window.set_status(localize_agent_state(state))
 
     def _on_confirmation_required(self, call: ToolCall) -> None:
         summary = f"Run {call.tool_name} with explicit one-time approval."
@@ -114,7 +123,7 @@ class AgentUiController(QObject):
     def _start_async_planning(self, request: AgentRequest) -> AgentRunResult:
         self._active_planning_request_id = request.request_id
         self.window.set_running(True)
-        self.window.set_status("Planning")
+        self.window.set_status("正在规划……")
         task = AgentPlannerTask(
             request_id=request.request_id,
             request=request,
@@ -159,7 +168,9 @@ class AgentUiController(QObject):
 
     def _format_result_summary(self, result: AgentRunResult) -> str:
         if result.results:
-            return "\n".join(tool_result.safe_summary for tool_result in result.results)
+            return "\n".join(format_tool_result(tool_result) for tool_result in result.results)
+        if result.error_code:
+            return format_agent_result_error(result.error_code)
         return result.safe_summary
 
 

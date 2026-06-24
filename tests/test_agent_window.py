@@ -49,7 +49,7 @@ def test_running_state_blocks_duplicate_run_and_restores_after_result(qapp):
     assert window.command_input.isEnabled() is True
     assert window.run_button.isEnabled() is True
     assert window.cancel_button.isEnabled() is False
-    assert window.status_label.text() == "Completed"
+    assert window.status_label.text() == "已完成"
     assert window.result_view.toPlainText() == "ok"
 
 
@@ -62,7 +62,7 @@ def test_error_and_cancelled_states_restore_input(qapp):
     assert window.command_input.isEnabled() is True
     assert window.run_button.isEnabled() is True
     assert window.cancel_button.isEnabled() is False
-    assert window.status_label.text() == "Error"
+    assert window.status_label.text() == "出错"
     assert window.result_view.toPlainText() == "failed safely"
 
     window.set_running(True)
@@ -71,7 +71,7 @@ def test_error_and_cancelled_states_restore_input(qapp):
     assert window.command_input.isEnabled() is True
     assert window.run_button.isEnabled() is True
     assert window.cancel_button.isEnabled() is False
-    assert window.status_label.text() == "Cancelled"
+    assert window.status_label.text() == "已取消"
 
 
 def test_cancel_button_emits_cancel_request(qapp):
