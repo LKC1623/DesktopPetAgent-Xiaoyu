@@ -60,6 +60,21 @@ def test_time_slash_command_stays_offline_when_natural_language_enabled():
     assert created == []
 
 
+def test_status_slash_command_stays_offline_when_natural_language_enabled():
+    command_planner = RecordingPlanner(make_plan("agent_status"))
+    created = []
+    router = AgentPlannerRouter(
+        command_planner=command_planner,
+        natural_language_planner_factory=lambda: created.append(True),
+        config=AgentPlannerConfig(natural_language_enabled=True, provider="deepseek"),
+    )
+
+    plan = router.plan(AgentRequest(prompt="/status"))
+
+    assert plan.tool_calls[0].tool_name == "agent_status"
+    assert created == []
+
+
 def test_natural_language_disabled_returns_safe_error():
     command_planner = RecordingPlanner(make_plan("current_time"))
     router = AgentPlannerRouter(

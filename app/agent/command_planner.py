@@ -55,6 +55,8 @@ class CommandAgentPlanner(AgentPlanner):
             return self._single_read_only_call("current_time")
         if normalized in {"/tools", "/help"}:
             return self._single_read_only_call("list_capabilities")
+        if normalized == "/status":
+            return self._single_read_only_call("agent_status")
         if normalized == "/notes":
             return self._single_read_only_call("list_notes")
         if normalized == "/reminders":

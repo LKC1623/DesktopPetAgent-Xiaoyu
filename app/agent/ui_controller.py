@@ -35,6 +35,7 @@ from app.agent.state import AgentState
 from app.agent.tools.calculator import CalculatorTool
 from app.agent.tools.capabilities import ListCapabilitiesTool
 from app.agent.tools.clock import CurrentTimeTool
+from app.agent.tools.status import AgentStatusTool
 from app.agent.window import AgentWindow
 
 
@@ -202,6 +203,8 @@ def build_default_agent_ui_controller(
     registry = ToolRegistry()
     active_note_store = note_store or JsonAgentNoteStore()
     active_reminder_store = reminder_store or JsonAgentReminderStore()
+    planner_config = agent_planner_config or AgentPlannerConfig()
+    active_llm_config = llm_config or LLMConfig()
     registry.register(CalculatorTool())
     registry.register(CurrentTimeTool())
     registry.register(ListCapabilitiesTool(registry))
@@ -212,9 +215,16 @@ def build_default_agent_ui_controller(
     registry.register(ListRemindersTool(active_reminder_store))
     registry.register(CancelReminderTool(active_reminder_store))
     registry.register(ReminderHelpTool())
-    planner_config = agent_planner_config or AgentPlannerConfig()
+    registry.register(
+        AgentStatusTool(
+            registry=registry,
+            note_store=active_note_store,
+            reminder_store=active_reminder_store,
+            planner_config=planner_config,
+            api_key_configured=bool(active_llm_config.deepseek_api_key.strip()),
+        )
+    )
     command_planner = CommandAgentPlanner()
-    active_llm_config = llm_config or LLMConfig()
 
     def natural_language_planner_factory() -> DeepSeekAgentPlanner:
         model = planner_config.model or active_llm_config.deepseek_model

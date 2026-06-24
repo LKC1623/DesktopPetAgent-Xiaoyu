@@ -13,9 +13,11 @@ from app.agent.deepseek_planner import (
 from app.agent.notes.store import JsonAgentNoteStore
 from app.agent.notes.tools import CreateNoteTool, ListNotesTool, ReadNoteTool
 from app.agent.registry import ToolRegistry
+from app.agent.reminders.store import JsonAgentReminderStore
 from app.agent.tools.calculator import CalculatorTool
 from app.agent.tools.capabilities import ListCapabilitiesTool
 from app.agent.tools.clock import CurrentTimeTool
+from app.agent.tools.status import AgentStatusTool
 
 
 class RecordingDeepSeekPlannerClient:
@@ -63,6 +65,15 @@ def make_registry(tmp_path) -> tuple[ToolRegistry, JsonAgentNoteStore]:
     registry.register(CreateNoteTool(store))
     registry.register(ListNotesTool(store))
     registry.register(ReadNoteTool(store))
+    registry.register(
+        AgentStatusTool(
+            registry=registry,
+            note_store=store,
+            reminder_store=JsonAgentReminderStore(tmp_path / "agent-reminders"),
+            planner_config=AgentPlannerConfig(natural_language_enabled=True, provider="deepseek"),
+            api_key_configured=True,
+        )
+    )
     registry.register(LocalSideEffectTool())
     registry.register(ExternalSideEffectTool())
     return registry, store
@@ -78,6 +89,7 @@ def test_default_schema_excludes_note_tools(tmp_path):
     names = schema_names(registry, AgentPlannerConfig())
 
     assert names == ["calculator", "current_time", "list_capabilities"]
+    assert "agent_status" not in names
 
 
 def test_read_gate_exposes_only_read_note_tools(tmp_path):

@@ -38,6 +38,16 @@ def test_tools_command_creates_capabilities_tool_call():
     assert plan.tool_calls[0].tool_name == "list_capabilities"
 
 
+def test_status_command_creates_read_only_status_tool_call():
+    plan = plan_for("/status")
+
+    assert plan.error_code == ""
+    assert len(plan.tool_calls) == 1
+    assert plan.tool_calls[0].tool_name == "agent_status"
+    assert plan.tool_calls[0].risk is ToolRisk.READ_ONLY
+    assert plan.tool_calls[0].user_confirmation_required is False
+
+
 def test_help_command_maps_to_capabilities_tool_call():
     plan = plan_for("/help")
 

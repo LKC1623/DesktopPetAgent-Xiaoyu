@@ -93,6 +93,7 @@ ERROR_TEXT = {
     "agent_reminder_natural_language_disabled": (
         "自然语言提醒尚未启用。请使用 `/remind 10m 提醒内容`。"
     ),
+    "agent_status_unavailable": "暂时无法生成工作台概览，原有数据未受影响。",
 }
 
 
@@ -107,6 +108,7 @@ TOOL_NAMES = {
     "list_reminders": "本地提醒列表",
     "cancel_reminder": "取消本地提醒",
     "reminder_help": "提醒帮助",
+    "agent_status": "工作台概览",
 }
 
 
@@ -121,6 +123,7 @@ TOOL_DESCRIPTIONS = {
     "list_reminders": "列出本地提醒",
     "cancel_reminder": "取消一条本地提醒",
     "reminder_help": "查看提醒命令帮助",
+    "agent_status": "查看安全工作台概览",
 }
 
 
@@ -153,6 +156,7 @@ def format_agent_help() -> str:
             "/remind <时长> <内容>",
             "/reminders",
             "/remind cancel <reminder_id>",
+            "/status",
             "/help",
         ]
     )
@@ -162,6 +166,8 @@ def format_tool_result(result: ToolResult) -> str:
     if not result.success:
         return localize_agent_error(result.error_code)
     if result.call_id and result.data:
+        if result.data.get("operation") == "agent_status":
+            return _format_agent_status(result.data)
         if "value" in result.data:
             return f"计算结果：{result.safe_summary}"
         if "iso" in result.data:
@@ -334,12 +340,97 @@ def _format_reminders(raw_reminders: object) -> str:
     return "\n".join(lines)
 
 
+def _format_agent_status(data: Mapping[str, object]) -> str:
+    lines = ["小雨 Agent 状态", "", "当前能力："]
+    for capability in _string_list(data.get("capability_groups")):
+        lines.append(f"- {capability}")
+    if lines[-1] == "当前能力：":
+        lines.append("- 暂无可用能力")
+
+    lines.extend(
+        [
+            "",
+            "本地数据：",
+            f"- 笔记：{_int_value(data.get('note_count'))} 条",
+            f"- 待处理提醒：{_int_value(data.get('pending_reminder_count'))} 条",
+            "",
+            "最近笔记：",
+        ]
+    )
+    recent_notes = _mapping_list(data.get("recent_notes"))
+    if recent_notes:
+        for note in recent_notes:
+            title = str(note.get("title") or "未命名笔记")
+            created_at = _format_note_datetime(str(note.get("created_at") or ""))
+            lines.append(f"- {_preview_text(title, max_chars=40)}｜{created_at}")
+    else:
+        lines.append("- 暂无")
+
+    lines.extend(["", "待处理提醒："])
+    pending_reminders = _mapping_list(data.get("pending_reminders"))
+    if pending_reminders:
+        for reminder in pending_reminders:
+            message = str(reminder.get("message") or reminder.get("safe_summary") or "")
+            due_at = _format_note_datetime(str(reminder.get("due_at_utc") or ""))
+            lines.append(f"- {_preview_text(message, max_chars=40)}｜{due_at}")
+    else:
+        lines.append("- 暂无")
+
+    planner = data.get("planner") if isinstance(data.get("planner"), Mapping) else {}
+    natural_enabled = bool(planner.get("natural_language_enabled")) if planner else False
+    provider = str(planner.get("provider") or "command") if planner else "command"
+    model = str(planner.get("model") or "默认") if planner else "默认"
+    key_text = "已配置" if bool(planner.get("api_key_configured")) else "未配置"
+    status_text = "Enabled" if natural_enabled else "Disabled"
+    provider_text = "DeepSeek" if provider == "deepseek" else provider
+    lines.extend(
+        [
+            "",
+            "自然语言 Planner：",
+            f"- Natural language：{status_text}",
+            f"- Provider：{provider_text}",
+            f"- Model：{model}",
+            f"- API Key：{key_text}",
+            "",
+            "安全状态：",
+            "- /calc、/time、/tools、/notes、/reminders、/status：完全离线",
+            "- /note add、/remind、/remind cancel：完全离线，但需要“确认一次”",
+        ]
+    )
+    deepseek_features = _string_list(data.get("deepseek_features"))
+    if deepseek_features:
+        joined = "、".join(deepseek_features)
+        lines.append(f"- {joined}：会发送当前这一条请求到 DeepSeek")
+    else:
+        lines.append("- 自然语言规划：未启用，不会发送到 DeepSeek")
+    confirmation_required = _string_list(data.get("confirmation_required"))
+    if confirmation_required:
+        lines.append(f"- {'、'.join(confirmation_required)}：需要“确认一次”")
+    return "\n".join(lines)
+
+
 def _format_note_datetime(raw_value: str) -> str:
     try:
         current = datetime.fromisoformat(raw_value)
     except ValueError:
         return raw_value
     return f"{current.year}年{current.month}月{current.day}日 {current.hour:02d}:{current.minute:02d}"
+
+
+def _int_value(value: object) -> int:
+    return value if isinstance(value, int) else 0
+
+
+def _mapping_list(value: object) -> list[Mapping[str, object]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, Mapping)]
+
+
+def _string_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value if str(item).strip()]
 
 
 def _preview_text(value: str, *, max_chars: int = 80) -> str:
