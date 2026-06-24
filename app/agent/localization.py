@@ -80,6 +80,19 @@ ERROR_TEXT = {
     "agent_note_limit_reached": "笔记数量已达到上限。",
     "agent_note_not_found": "没有找到这条笔记。",
     "agent_note_store_failed": "笔记保存失败，原有数据未受影响。",
+    "agent_reminder_duration_invalid": "提醒时间格式不正确，请使用 10m、2h 或 1d 这样的格式。",
+    "agent_reminder_duration_too_short": "提醒时间不能少于 10 秒。",
+    "agent_reminder_duration_too_long": "提醒时间不能超过 365 天。",
+    "agent_reminder_message_empty": "提醒内容不能为空。",
+    "agent_reminder_message_too_long": "提醒内容过长。",
+    "agent_reminder_limit_reached": "待处理提醒数量已达到上限。",
+    "agent_reminder_not_found": "没有找到这条提醒。",
+    "agent_reminder_already_fired": "这条提醒已经触发。",
+    "agent_reminder_already_cancelled": "这条提醒已经取消。",
+    "agent_reminder_store_failed": "提醒保存失败，原有数据未受影响。",
+    "agent_reminder_natural_language_disabled": (
+        "自然语言提醒尚未启用。请使用 `/remind 10m 提醒内容`。"
+    ),
 }
 
 
@@ -90,6 +103,10 @@ TOOL_NAMES = {
     "create_note": "创建本地笔记",
     "list_notes": "本地笔记列表",
     "read_note": "读取本地笔记",
+    "create_reminder": "创建本地提醒",
+    "list_reminders": "本地提醒列表",
+    "cancel_reminder": "取消本地提醒",
+    "reminder_help": "提醒帮助",
 }
 
 
@@ -100,6 +117,10 @@ TOOL_DESCRIPTIONS = {
     "create_note": "保存一条本地笔记",
     "list_notes": "列出本地笔记",
     "read_note": "读取一条本地笔记",
+    "create_reminder": "创建一条本地提醒",
+    "list_reminders": "列出本地提醒",
+    "cancel_reminder": "取消一条本地提醒",
+    "reminder_help": "查看提醒命令帮助",
 }
 
 
@@ -129,6 +150,9 @@ def format_agent_help() -> str:
             "/note add <内容>",
             "/notes",
             "/note show <note_id>",
+            "/remind <时长> <内容>",
+            "/reminders",
+            "/remind cancel <reminder_id>",
             "/help",
         ]
     )
@@ -148,6 +172,23 @@ def format_tool_result(result: ToolResult) -> str:
             return _format_note(str(result.data.get("operation") or ""), result.data["note"])
         if "notes" in result.data:
             return _format_notes(result.data["notes"])
+        if "reminder" in result.data:
+            return _format_reminder(
+                str(result.data.get("operation") or ""),
+                result.data["reminder"],
+                str(result.data.get("duration_text") or ""),
+            )
+        if "reminders" in result.data:
+            return _format_reminders(result.data["reminders"])
+        if result.data.get("operation") == "reminder_help":
+            return "\n".join(
+                [
+                    "提醒命令：",
+                    "/remind 10m 休息一下",
+                    "/reminders",
+                    "/remind cancel <reminder_id>",
+                ]
+            )
     return result.safe_summary
 
 
@@ -186,6 +227,25 @@ def format_tool_confirmation(call: ToolCall) -> str:
                 ]
             )
         return "\n".join(lines)
+    if call.tool_name == "create_reminder":
+        message = str(call.arguments.get("message") or "")
+        duration_text = str(call.arguments.get("duration_text") or "")
+        return "\n".join(
+            [
+                "准备创建一条本地提醒",
+                f"提醒内容：{_preview_text(message)}",
+                f"触发时间：{_format_duration_text(duration_text)}后",
+                "风险：会在本机保存提醒",
+            ]
+        )
+    if call.tool_name == "cancel_reminder":
+        return "\n".join(
+            [
+                "准备取消本地提醒",
+                f"提醒 ID：{str(call.arguments.get('reminder_id') or '')}",
+                "内容预览：待取消提醒",
+            ]
+        )
     risk_text = "会在本机创建数据" if call.risk is ToolRisk.LOCAL_SIDE_EFFECT else "需要确认"
     return "\n".join(
         [
@@ -252,6 +312,28 @@ def _format_notes(raw_notes: object) -> str:
     return "\n".join(lines)
 
 
+def _format_reminder(operation: str, raw_reminder: object, duration_text: str) -> str:
+    if operation == "cancel_reminder":
+        return "提醒已取消。"
+    if operation == "create_reminder":
+        return f"提醒已创建：将在 {_format_duration_text(duration_text)}后提醒你。"
+    return "提醒已创建。"
+
+
+def _format_reminders(raw_reminders: object) -> str:
+    if not isinstance(raw_reminders, list):
+        return "当前共有 0 条待处理提醒："
+    lines = [f"当前共有 {len(raw_reminders)} 条待处理提醒："]
+    for raw_reminder in raw_reminders:
+        if not isinstance(raw_reminder, Mapping):
+            continue
+        reminder_id = str(raw_reminder.get("reminder_id") or "")
+        message = str(raw_reminder.get("message") or "")
+        due_at = _format_note_datetime(str(raw_reminder.get("due_at_utc") or ""))
+        lines.append(f"- {reminder_id}｜{message}｜{due_at}")
+    return "\n".join(lines)
+
+
 def _format_note_datetime(raw_value: str) -> str:
     try:
         current = datetime.fromisoformat(raw_value)
@@ -265,3 +347,12 @@ def _preview_text(value: str, *, max_chars: int = 80) -> str:
     if len(text) <= max_chars:
         return text
     return f"{text[:max_chars]}..."
+
+
+def _format_duration_text(raw_value: str) -> str:
+    if not raw_value:
+        return "指定时间"
+    unit = raw_value[-1].lower()
+    amount = raw_value[:-1]
+    names = {"s": "秒", "m": "分钟", "h": "小时", "d": "天"}
+    return f"{amount} {names.get(unit, '秒')}"

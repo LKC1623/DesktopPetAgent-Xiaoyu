@@ -19,6 +19,9 @@ from ai.llm_response_parser import parse_pet_reply
 from ai.memory_manager import MemoryManager
 from ai.prompt_builder import PromptBuilder
 from app.agent.ui_controller import AgentUiController, build_default_agent_ui_controller
+from app.agent.reminders.scheduler import ReminderScheduler
+from app.agent.reminders.store import AgentReminderStore, JsonAgentReminderStore
+from app.agent.reminders.window import ReminderPopup
 from app.chat_window import ChatWindow
 from app.desktop_pet import DesktopPetWindow
 from app.global_hotkey import GlobalHotkeyManager
@@ -56,6 +59,9 @@ class AppController(QObject):
         thread_pool: QThreadPool | None = None,
         agent_ui_controller: AgentUiController | None = None,
         agent_planner_config: AgentPlannerConfig | None = None,
+        reminder_store: AgentReminderStore | None = None,
+        reminder_scheduler: ReminderScheduler | None = None,
+        reminder_popup: ReminderPopup | None = None,
     ) -> None:
         super().__init__()
         self.application = application
@@ -75,13 +81,19 @@ class AppController(QObject):
         self._profile = dict(profile)
         self.llm_config = llm_config or load_llm_config()
         self.agent_planner_config = agent_planner_config or AgentPlannerConfig()
+        self.reminder_store = reminder_store or JsonAgentReminderStore()
         self.agent_ui_controller = (
             agent_ui_controller
             or build_default_agent_ui_controller(
                 agent_planner_config=self.agent_planner_config,
                 llm_config=self.llm_config,
+                reminder_store=self.reminder_store,
             )
         )
+        self.reminder_scheduler = reminder_scheduler or ReminderScheduler(
+            self.reminder_store
+        )
+        self.reminder_popup = reminder_popup or ReminderPopup()
         self.llm_client = llm_client or create_llm_client(self.llm_config)
         self.prompt_builder = prompt_builder or PromptBuilder()
         self.thread_pool = thread_pool or QThreadPool.globalInstance()
@@ -146,12 +158,22 @@ class AppController(QObject):
             self.global_hotkey_manager.unregister
         )
         self.application.aboutToQuit.connect(self.agent_ui_controller.cancel)
+        self.application.aboutToQuit.connect(self.reminder_scheduler.shutdown)
+        self.application.aboutToQuit.connect(self.reminder_popup.close_all)
+        self.reminder_scheduler.reminder_due.connect(
+            self.reminder_popup.enqueue_reminder
+        )
+        if hasattr(self.agent_ui_controller, "agent_controller"):
+            self.agent_ui_controller.agent_controller.result_ready.connect(
+                self._on_agent_result_ready
+            )
 
     def start(self) -> None:
         self.main_window.hide()
         self.quick_chat_window.hide()
         self.desktop_pet_window.show()
         self.global_hotkey_manager.register()
+        self.reminder_scheduler.start()
 
     def toggle_quick_chat(self) -> None:
         if self.quick_chat_window.isVisible():
@@ -161,6 +183,15 @@ class AppController(QObject):
 
     def show_agent_window(self) -> None:
         self.agent_ui_controller.show_window()
+
+    @Slot(object)
+    def _on_agent_result_ready(self, result: object) -> None:
+        results = getattr(result, "results", ())
+        for tool_result in results:
+            data = getattr(tool_result, "data", {})
+            if data.get("operation") in {"create_reminder", "cancel_reminder"}:
+                self.reminder_scheduler.refresh()
+                return
 
     def show_main_window(self) -> None:
         self.main_window.show()

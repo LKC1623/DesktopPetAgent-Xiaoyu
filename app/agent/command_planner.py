@@ -5,6 +5,10 @@ from app.agent.models import AgentPlan, AgentRequest, ToolCall
 from app.agent.state import ToolRisk
 
 
+MIN_REMINDER_DELAY_SECONDS = 10
+MAX_REMINDER_DELAY_SECONDS = 365 * 24 * 60 * 60
+
+
 class CommandAgentPlanner(AgentPlanner):
     def __init__(self, *, max_command_length: int = 240) -> None:
         self.max_command_length = max_command_length
@@ -53,6 +57,8 @@ class CommandAgentPlanner(AgentPlanner):
             return self._single_read_only_call("list_capabilities")
         if normalized == "/notes":
             return self._single_read_only_call("list_notes")
+        if normalized == "/reminders":
+            return self._single_read_only_call("list_reminders")
         if normalized == "/note":
             subcommand, _, value = tail.strip().partition(" ")
             if subcommand.lower() == "add":
@@ -91,9 +97,76 @@ class CommandAgentPlanner(AgentPlanner):
                         )
                     ]
                 )
+        if normalized == "/remind":
+            return self._plan_reminder_command(tail)
         return self._error(
             "agent_command_unknown",
             f"Unknown Agent command: {head}",
+        )
+
+    def _plan_reminder_command(self, tail: str) -> AgentPlan:
+        first, _, remainder = tail.strip().partition(" ")
+        if not first:
+            return self._error(
+                "agent_reminder_duration_invalid",
+                "Reminder duration is invalid.",
+            )
+        if first.lower() == "help":
+            return self._single_read_only_call("reminder_help")
+        if first.lower() == "cancel":
+            reminder_id = remainder.strip()
+            if not reminder_id:
+                return self._error(
+                    "agent_reminder_not_found",
+                    "Reminder id is missing.",
+                )
+            return AgentPlan(
+                tool_calls=[
+                    ToolCall(
+                        call_id="command-1",
+                        tool_name="cancel_reminder",
+                        arguments={"reminder_id": reminder_id},
+                        risk=ToolRisk.LOCAL_SIDE_EFFECT,
+                        user_confirmation_required=True,
+                    )
+                ]
+            )
+        delay_seconds = _parse_reminder_duration(first)
+        if delay_seconds is None:
+            return self._error(
+                "agent_reminder_duration_invalid",
+                "Reminder duration is invalid.",
+            )
+        if delay_seconds < MIN_REMINDER_DELAY_SECONDS:
+            return self._error(
+                "agent_reminder_duration_too_short",
+                "Reminder duration is too short.",
+            )
+        if delay_seconds > MAX_REMINDER_DELAY_SECONDS:
+            return self._error(
+                "agent_reminder_duration_too_long",
+                "Reminder duration is too long.",
+            )
+        message = remainder.strip()
+        if not message:
+            return self._error(
+                "agent_reminder_message_empty",
+                "Reminder message is empty.",
+            )
+        return AgentPlan(
+            tool_calls=[
+                ToolCall(
+                    call_id="command-1",
+                    tool_name="create_reminder",
+                    arguments={
+                        "duration_text": first,
+                        "delay_seconds": delay_seconds,
+                        "message": message,
+                    },
+                    risk=ToolRisk.LOCAL_SIDE_EFFECT,
+                    user_confirmation_required=True,
+                )
+            ]
         )
 
     def _single_read_only_call(self, tool_name: str) -> AgentPlan:
@@ -111,3 +184,19 @@ class CommandAgentPlanner(AgentPlanner):
 
     def _error(self, error_code: str, summary: str) -> AgentPlan:
         return AgentPlan(error_code=error_code, safe_summary=summary)
+
+
+def _parse_reminder_duration(raw_value: str) -> int | None:
+    if len(raw_value) < 2:
+        return None
+    unit = raw_value[-1].lower()
+    amount_text = raw_value[:-1]
+    if unit not in {"s", "m", "h", "d"}:
+        return None
+    if not amount_text.isdigit():
+        return None
+    amount = int(amount_text)
+    if amount <= 0:
+        return None
+    multipliers = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    return amount * multipliers[unit]

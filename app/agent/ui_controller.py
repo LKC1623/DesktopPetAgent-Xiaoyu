@@ -24,6 +24,13 @@ from app.agent.notes.tools import CreateNoteTool, ListNotesTool, ReadNoteTool
 from app.agent.planner_router import AgentPlannerRouter
 from app.agent.planner_worker import AgentPlannerTask
 from app.agent.registry import ToolRegistry
+from app.agent.reminders.store import AgentReminderStore, JsonAgentReminderStore
+from app.agent.reminders.tools import (
+    CancelReminderTool,
+    CreateReminderTool as CreateReminderToolForReminders,
+    ListRemindersTool,
+    ReminderHelpTool,
+)
 from app.agent.state import AgentState
 from app.agent.tools.calculator import CalculatorTool
 from app.agent.tools.capabilities import ListCapabilitiesTool
@@ -190,15 +197,21 @@ def build_default_agent_ui_controller(
     agent_planner_config: AgentPlannerConfig | None = None,
     llm_config: LLMConfig | None = None,
     note_store: AgentNoteStore | None = None,
+    reminder_store: AgentReminderStore | None = None,
 ) -> AgentUiController:
     registry = ToolRegistry()
     active_note_store = note_store or JsonAgentNoteStore()
+    active_reminder_store = reminder_store or JsonAgentReminderStore()
     registry.register(CalculatorTool())
     registry.register(CurrentTimeTool())
     registry.register(ListCapabilitiesTool(registry))
     registry.register(CreateNoteTool(active_note_store))
     registry.register(ListNotesTool(active_note_store))
     registry.register(ReadNoteTool(active_note_store))
+    registry.register(CreateReminderToolForReminders(active_reminder_store))
+    registry.register(ListRemindersTool(active_reminder_store))
+    registry.register(CancelReminderTool(active_reminder_store))
+    registry.register(ReminderHelpTool())
     planner_config = agent_planner_config or AgentPlannerConfig()
     command_planner = CommandAgentPlanner()
     active_llm_config = llm_config or LLMConfig()

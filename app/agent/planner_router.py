@@ -48,6 +48,11 @@ class AgentPlannerRouter(AgentPlanner):
                 error_code=note_gate_error,
                 safe_summary="Natural-language note planning is not enabled.",
             )
+        if _looks_like_reminder_prompt(prompt):
+            return AgentPlan(
+                error_code="agent_reminder_natural_language_disabled",
+                safe_summary="Natural-language reminder planning is not enabled.",
+            )
         if not self._config.natural_language_enabled:
             return AgentPlan(
                 error_code="agent_natural_language_disabled",
@@ -110,5 +115,17 @@ def _looks_like_note_read_prompt(prompt: str) -> bool:
             "读取笔记",
             "show note",
             "list notes",
+        )
+    )
+
+
+def _looks_like_reminder_prompt(prompt: str) -> bool:
+    lowered = prompt.strip().lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "提醒我",
+            "提醒一下",
+            "remind me",
         )
     )

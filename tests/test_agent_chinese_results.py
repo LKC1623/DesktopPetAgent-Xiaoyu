@@ -73,6 +73,9 @@ def test_help_result_is_chinese(qapp):
         "/note add <内容>",
         "/notes",
         "/note show <note_id>",
+        "/remind <时长> <内容>",
+        "/reminders",
+        "/remind cancel <reminder_id>",
         "/help",
     ]
 
