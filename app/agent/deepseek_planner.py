@@ -6,6 +6,7 @@ from typing import Mapping, Protocol
 
 import httpx
 
+from ai.agent_planner_config import AgentPlannerConfig
 from app.agent.contracts import AgentPlanner, AgentTool
 from app.agent.localization import localize_tool_description
 from app.agent.models import AgentPlan, AgentRequest, ToolCall
@@ -13,15 +14,21 @@ from app.agent.registry import ToolRegistry, normalize_tool_name
 from app.agent.state import ToolRisk
 
 
-DEEPSEEK_ALLOWED_TOOL_NAMES = frozenset(
+DEEPSEEK_BASE_TOOL_NAMES = frozenset(
     {"calculator", "current_time", "list_capabilities"}
 )
+DEEPSEEK_NOTE_READ_TOOL_NAMES = frozenset({"list_notes", "read_note"})
+DEEPSEEK_NOTE_CREATE_TOOL_NAMES = frozenset({"create_note"})
 
 
 SYSTEM_INSTRUCTION = (
     "You are a planner for a small desktop Agent console. "
     "You understand Chinese and English requests. "
-    "Select at most one provided read-only tool. "
+    "Select at most one provided tool. "
+    "When creating notes, put only the user's requested note body in content. "
+    "Use create_note only for explicit save requests such as 帮我记一下, 记录一下, or 保存为笔记. "
+    "不要选择 create_note for questions such as 记得吗 or 你还记得什么. "
+    "Use read_note only when the user provides an explicit note_id. "
     "Do not chat freely. If no provided tool matches, return no tool call. "
     "Do not generate multiple tool calls. "
     "Do not execute tools. "
@@ -140,19 +147,21 @@ class DeepSeekAgentPlanner(AgentPlanner):
         model: str,
         timeout_seconds: float,
         max_tool_calls: int = 1,
+        tool_exposure_config: AgentPlannerConfig | None = None,
     ) -> None:
         self._client = client
         self._registry = registry
         self._model = model
         self._timeout_seconds = timeout_seconds
         self._max_tool_calls = max_tool_calls
+        self._tool_exposure_config = tool_exposure_config or AgentPlannerConfig()
 
     def plan(self, request: AgentRequest) -> AgentPlan:
         prompt = request.prompt.strip() if isinstance(request.prompt, str) else ""
         try:
             response = self._client.create_tool_plan(
                 messages=self._messages_for(prompt),
-                tools=read_only_tool_schemas(self._registry),
+                tools=planner_tool_schemas(self._registry, self._tool_exposure_config),
                 model=self._model,
                 timeout_seconds=self._timeout_seconds,
             )
@@ -192,10 +201,14 @@ class DeepSeekAgentPlanner(AgentPlanner):
         tool_name = normalize_tool_name(provider_call.name) or provider_call.name
         tool = self._registry.get(tool_name)
         risk = tool.risk if tool is not None else ToolRisk.READ_ONLY
-        if tool is not None and risk is not ToolRisk.READ_ONLY:
+        if tool is not None and not is_tool_allowed_for_planner(
+            tool_name,
+            tool,
+            self._tool_exposure_config,
+        ):
             return self._error(
                 "agent_no_supported_tool",
-                "No supported read-only Agent tool matched that request.",
+                "No supported Agent tool matched that request.",
             )
         return AgentPlan(
             tool_calls=[
@@ -234,11 +247,16 @@ class DeepSeekAgentPlanner(AgentPlanner):
 
 
 def read_only_tool_schemas(registry: ToolRegistry) -> list[dict[str, object]]:
+    return planner_tool_schemas(registry, AgentPlannerConfig())
+
+
+def planner_tool_schemas(
+    registry: ToolRegistry,
+    config: AgentPlannerConfig,
+) -> list[dict[str, object]]:
     schemas = []
     for name, tool in registry.iter_tools():
-        if name not in DEEPSEEK_ALLOWED_TOOL_NAMES:
-            continue
-        if tool.risk is not ToolRisk.READ_ONLY:
+        if not is_tool_allowed_for_planner(name, tool, config):
             continue
         schemas.append(
             {
@@ -253,10 +271,28 @@ def read_only_tool_schemas(registry: ToolRegistry) -> list[dict[str, object]]:
     return schemas
 
 
+def is_tool_allowed_for_planner(
+    name: str,
+    tool: AgentTool,
+    config: AgentPlannerConfig,
+) -> bool:
+    if name in DEEPSEEK_BASE_TOOL_NAMES:
+        return tool.risk is ToolRisk.READ_ONLY
+    if config.note_read_tools_enabled and name in DEEPSEEK_NOTE_READ_TOOL_NAMES:
+        return tool.risk is ToolRisk.READ_ONLY
+    if config.note_create_enabled and name in DEEPSEEK_NOTE_CREATE_TOOL_NAMES:
+        return tool.risk is ToolRisk.LOCAL_SIDE_EFFECT
+    return False
+
+
 def _parameters_schema(tool: AgentTool) -> dict[str, object]:
+    optional_schema = getattr(tool, "optional_argument_schema", {})
     properties = {
         name: _json_schema_for_type(expected_type)
-        for name, expected_type in tool.argument_schema.items()
+        for name, expected_type in {
+            **dict(tool.argument_schema),
+            **dict(optional_schema),
+        }.items()
     }
     return {
         "type": "object",

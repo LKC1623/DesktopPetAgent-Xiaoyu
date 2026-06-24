@@ -47,6 +47,8 @@ class AgentPlannerConfig:
     model: str = ""
     timeout_seconds: float = DEFAULT_AGENT_PLANNER_TIMEOUT_SECONDS
     max_tool_calls: int = DEFAULT_AGENT_PLANNER_MAX_TOOL_CALLS
+    note_read_tools_enabled: bool = False
+    note_create_enabled: bool = False
 
     @classmethod
     def from_values(
@@ -67,6 +69,12 @@ class AgentPlannerConfig:
             ),
             max_tool_calls=_parse_max_tool_calls(
                 _value(values, "AGENT_PLANNER_MAX_TOOL_CALLS", "1")
+            ),
+            note_read_tools_enabled=_parse_bool(
+                _value(values, "AGENT_PLANNER_NOTE_READ_TOOLS_ENABLED", "false")
+            ),
+            note_create_enabled=_parse_bool(
+                _value(values, "AGENT_PLANNER_NOTE_CREATE_ENABLED", "false")
             ),
         )
 

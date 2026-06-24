@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from app.agent.contracts import AgentTool
 from app.agent.models import ToolCall, ToolResult
 from app.agent.notes.store import AgentNoteStore, AgentNoteStoreError
@@ -12,13 +14,29 @@ class CreateNoteTool(AgentTool):
     risk = ToolRisk.LOCAL_SIDE_EFFECT
     timeout_seconds = 2.0
     argument_schema = {"content": str}
+    optional_argument_schema = {"title": str}
 
     def __init__(self, store: AgentNoteStore) -> None:
         self._store = store
 
+    def validate_arguments(self, arguments: Mapping[str, object]) -> str:
+        allowed_names = {"content", "title"}
+        actual_names = set(arguments)
+        if "content" not in actual_names or not actual_names.issubset(allowed_names):
+            return "agent_tool_invalid_arguments"
+        if not isinstance(arguments.get("content"), str):
+            return "agent_tool_invalid_arguments"
+        if "title" in arguments and not isinstance(arguments.get("title"), str):
+            return "agent_tool_invalid_arguments"
+        return ""
+
     def execute(self, call: ToolCall) -> ToolResult:
         try:
-            note = self._store.create(content=str(call.arguments.get("content") or ""))
+            raw_title = call.arguments.get("title")
+            note = self._store.create(
+                content=str(call.arguments.get("content") or ""),
+                title=str(raw_title) if isinstance(raw_title, str) else None,
+            )
         except AgentNoteStoreError as error:
             return _note_error(call.call_id, error.error_code)
         return ToolResult(
