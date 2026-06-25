@@ -178,6 +178,7 @@ def format_agent_help() -> str:
             "/time",
             "/tools",
             "/status",
+            "/today",
             "/note add <内容>",
             "/notes",
             "/note show <note_id>",

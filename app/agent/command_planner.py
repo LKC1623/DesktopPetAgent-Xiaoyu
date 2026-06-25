@@ -10,7 +10,7 @@ from app.agent.state import ToolRisk
 MIN_REMINDER_DELAY_SECONDS = 10
 MAX_REMINDER_DELAY_SECONDS = 365 * 24 * 60 * 60
 CHAINED_SLASH_COMMAND_PATTERN = re.compile(
-    r"(?:^|\s)/(?:note|notes|task|tasks|remind|reminders|status|help|calc|time|tools)(?=\s|$)",
+    r"(?:^|\s)/(?:note|notes|task|tasks|remind|reminders|status|today|help|calc|time|tools)(?=\s|$)",
     re.IGNORECASE,
 )
 
@@ -68,6 +68,8 @@ class CommandAgentPlanner(AgentPlanner):
             return self._single_read_only_call("list_capabilities")
         if normalized == "/status":
             return self._single_read_only_call("agent_status")
+        if normalized == "/today":
+            return self._single_read_only_call("today_overview")
         if normalized == "/notes":
             return self._single_read_only_call("list_notes")
         if normalized == "/reminders":

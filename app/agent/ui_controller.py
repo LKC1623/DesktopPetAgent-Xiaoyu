@@ -44,6 +44,7 @@ from app.agent.tools.calculator import CalculatorTool
 from app.agent.tools.capabilities import ListCapabilitiesTool
 from app.agent.tools.clock import CurrentTimeTool
 from app.agent.tools.status import AgentStatusTool
+from app.agent.tools.today import TodayOverviewTool
 from app.agent.window import AgentWindow
 
 
@@ -230,6 +231,13 @@ def build_default_agent_ui_controller(
     registry.register(ReadTaskTool(active_task_store))
     registry.register(CompleteTaskTool(active_task_store))
     registry.register(TaskHelpTool())
+    registry.register(
+        TodayOverviewTool(
+            task_store=active_task_store,
+            reminder_store=active_reminder_store,
+            note_store=active_note_store,
+        )
+    )
     registry.register(
         AgentStatusTool(
             registry=registry,

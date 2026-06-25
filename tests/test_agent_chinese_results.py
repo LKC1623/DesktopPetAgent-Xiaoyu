@@ -71,6 +71,7 @@ def test_help_result_is_chinese(qapp):
         "/time",
         "/tools",
         "/status",
+        "/today",
         "/note add <内容>",
         "/notes",
         "/note show <note_id>",
