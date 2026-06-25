@@ -17,8 +17,10 @@ def test_agent_window_static_text_is_chinese(qapp):
     assert window.cancel_button.text() == "取消"
     assert window.confirm_button.text() == "确认一次"
     assert window.command_input.placeholderText() == (
-        "输入任务，例如：帮我算一下 18 * (35 + 7)"
+        "输入 /help 查看可用命令；一次只输入一条命令"
     )
+    assert "/notes /note show" not in window.command_input.placeholderText()
+    assert "/tasks /task done" not in window.command_input.placeholderText()
 
 
 def test_agent_window_status_methods_are_chinese(qapp):
@@ -69,6 +71,25 @@ def test_error_result_is_localized_and_input_restored(qapp):
     assert window.result_view.toPlainText() == "无法识别这个命令。输入 /help 查看可用命令。"
     assert window.command_input.isEnabled() is True
     assert window.run_button.isEnabled() is True
+
+
+def test_chained_command_error_is_localized_and_does_not_show_confirmation(qapp):
+    registry = ToolRegistry()
+    controller = AgentController(
+        planner=CommandAgentPlanner(),
+        registry=registry,
+    )
+    window = AgentWindow()
+    AgentUiController(window=window, agent_controller=controller)
+
+    result = window.agent_ui_controller.submit_command("/note add 明天复习 /notes")
+
+    assert result.error_code == "agent_command_chained_not_supported"
+    assert window.result_view.toPlainText() == (
+        "一次只能执行一条命令。请先提交当前命令，再单独输入 /notes、/tasks 或 /reminders。"
+    )
+    assert window.pending_confirmation_call_id == ""
+    assert window.confirmation_panel.isVisible() is False
 
 
 def test_ctrl_alt_agent_and_quick_chat_hotkeys_are_not_changed():

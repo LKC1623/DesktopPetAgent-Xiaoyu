@@ -32,6 +32,13 @@ def test_note_add_empty_content_returns_note_error():
     assert plan.error_code == "agent_note_content_empty"
 
 
+def test_note_add_rejects_chained_slash_command_without_confirmation():
+    plan = plan_for("/note add 明天复习 /notes")
+
+    assert plan.tool_calls == ()
+    assert plan.error_code == "agent_command_chained_not_supported"
+
+
 def test_notes_command_lists_notes():
     plan = plan_for("/notes")
 

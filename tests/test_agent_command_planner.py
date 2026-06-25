@@ -81,7 +81,14 @@ def test_natural_language_is_not_guessed_as_tool_call():
 def test_one_command_generates_at_most_one_tool_call():
     plan = plan_for("/calc 1 + 2 /time")
 
-    assert len(plan.tool_calls) == 1
+    assert plan.tool_calls == ()
+    assert plan.error_code == "agent_command_chained_not_supported"
+
+
+def test_chained_slash_command_guard_does_not_reject_plain_text():
+    plan = plan_for("/calc 1 + 2")
+
+    assert plan.error_code == ""
     assert plan.tool_calls[0].tool_name == "calculator"
 
 

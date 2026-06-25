@@ -35,6 +35,13 @@ def test_task_add_command_parses_priority_prefix():
     assert low.tool_calls[0].arguments == {"title": "整理错题", "priority": "low"}
 
 
+def test_task_add_rejects_chained_slash_command_without_confirmation():
+    plan = plan_for("/task add 复习 /tasks")
+
+    assert plan.tool_calls == ()
+    assert plan.error_code == "agent_command_chained_not_supported"
+
+
 def test_task_read_list_done_and_help_commands():
     task_id = "33333333-3333-4333-8333-333333333333"
 

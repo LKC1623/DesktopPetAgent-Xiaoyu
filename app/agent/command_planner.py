@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from app.agent.contracts import AgentPlanner
 from app.agent.models import AgentPlan, AgentRequest, ToolCall
 from app.agent.state import ToolRisk
@@ -7,6 +9,10 @@ from app.agent.state import ToolRisk
 
 MIN_REMINDER_DELAY_SECONDS = 10
 MAX_REMINDER_DELAY_SECONDS = 365 * 24 * 60 * 60
+CHAINED_SLASH_COMMAND_PATTERN = re.compile(
+    r"(?:^|\s)/(?:note|notes|task|tasks|remind|reminders|status|help|calc|time|tools)(?=\s|$)",
+    re.IGNORECASE,
+)
 
 
 class CommandAgentPlanner(AgentPlanner):
@@ -33,6 +39,11 @@ class CommandAgentPlanner(AgentPlanner):
 
         head, _, tail = command.partition(" ")
         normalized = head.lower()
+        if tail and _has_chained_slash_command(tail):
+            return self._error(
+                "agent_command_chained_not_supported",
+                "Only one Agent command can be executed at a time.",
+            )
         if normalized == "/calc":
             expression = tail.strip()
             if not expression:
@@ -280,3 +291,7 @@ def _parse_reminder_duration(raw_value: str) -> int | None:
         return None
     multipliers = {"s": 1, "m": 60, "h": 3600, "d": 86400}
     return amount * multipliers[unit]
+
+
+def _has_chained_slash_command(text: str) -> bool:
+    return CHAINED_SLASH_COMMAND_PATTERN.search(text) is not None

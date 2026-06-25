@@ -28,6 +28,13 @@ def test_remind_command_creates_confirmed_local_side_effect_call():
     assert call.user_confirmation_required is True
 
 
+def test_remind_rejects_chained_slash_command_without_confirmation():
+    plan = plan_for("/remind 10m 休息 /reminders")
+
+    assert plan.tool_calls == ()
+    assert plan.error_code == "agent_command_chained_not_supported"
+
+
 def test_reminders_command_lists_reminders():
     plan = plan_for("/reminders")
 

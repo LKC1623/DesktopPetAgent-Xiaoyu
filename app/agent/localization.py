@@ -22,7 +22,7 @@ class AgentTextCatalog:
     CANCEL_BUTTON = "取消"
     CONFIRM_BUTTON = "确认一次"
     REJECT_BUTTON = "拒绝"
-    PLACEHOLDER = "输入任务，例如：帮我算一下 18 * (35 + 7)"
+    PLACEHOLDER = "输入 /help 查看可用命令；一次只输入一条命令"
     RUNNING_STATUS = "正在规划……"
     COMPLETED_STATUS = "已完成"
     ERROR_STATUS = "出错"
@@ -66,6 +66,9 @@ ERROR_TEXT = {
     "agent_command_unknown": "无法识别这个命令。输入 /help 查看可用命令。",
     "agent_command_empty": "请输入任务或命令。",
     "agent_command_too_long": "输入内容过长，请缩短后重试。",
+    "agent_command_chained_not_supported": (
+        "一次只能执行一条命令。请先提交当前命令，再单独输入 /notes、/tasks 或 /reminders。"
+    ),
     "agent_calculator_invalid_expression": "算式格式不正确。",
     "agent_calculator_division_by_zero": "不能除以零。",
     "agent_calculator_expression_too_large": "算式过长或过于复杂。",
@@ -171,18 +174,21 @@ def format_agent_help() -> str:
             "/calc <算式>",
             "/time",
             "/tools",
+            "/status",
             "/note add <内容>",
             "/notes",
             "/note show <note_id>",
-            "/remind <时长> <内容>",
-            "/reminders",
-            "/remind cancel <reminder_id>",
             "/task add <内容>",
             "/tasks",
             "/task show <task_id>",
             "/task done <task_id>",
-            "/status",
+            "/remind 10m <内容>",
+            "/reminders",
+            "/remind cancel <reminder_id>",
             "/help",
+            "",
+            "提示：",
+            "一次只输入一条命令。创建后请先用 /notes、/tasks 或 /reminders 查看 ID，再用 show/done/cancel 命令操作。",
         ]
     )
 
