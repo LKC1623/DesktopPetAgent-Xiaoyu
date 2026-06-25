@@ -97,6 +97,7 @@ ERROR_TEXT = {
         "自然语言提醒尚未启用。请使用 `/remind 10m 提醒内容`。"
     ),
     "agent_status_unavailable": "暂时无法生成工作台概览，原有数据未受影响。",
+    "agent_today_unavailable": "暂时无法生成今日概览，原有数据未受影响。",
     "agent_task_title_empty": "待办标题不能为空。",
     "agent_task_title_too_long": "待办标题过长。",
     "agent_task_notes_too_long": "待办备注过长。",
@@ -123,6 +124,7 @@ TOOL_NAMES = {
     "cancel_reminder": "取消本地提醒",
     "reminder_help": "提醒帮助",
     "agent_status": "工作台概览",
+    "today_overview": "今日概览",
     "create_task": "创建本地待办",
     "list_tasks": "本地待办列表",
     "read_task": "读取本地待办",
@@ -143,6 +145,7 @@ TOOL_DESCRIPTIONS = {
     "cancel_reminder": "取消一条本地提醒",
     "reminder_help": "查看提醒命令帮助",
     "agent_status": "查看安全工作台概览",
+    "today_overview": "查看今日安全概览",
     "create_task": "创建一条本地待办",
     "list_tasks": "列出未完成待办",
     "read_task": "读取一条本地待办",
@@ -199,6 +202,8 @@ def format_tool_result(result: ToolResult) -> str:
     if result.call_id and result.data:
         if result.data.get("operation") == "agent_status":
             return _format_agent_status(result.data)
+        if result.data.get("operation") == "today_overview":
+            return _format_today_overview(result.data)
         if "value" in result.data:
             return f"计算结果：{result.safe_summary}"
         if "iso" in result.data:
@@ -424,6 +429,53 @@ def _format_task(operation: str, raw_task: object) -> str:
     return "待办已创建。"
 
 
+def _format_today_overview(data: Mapping[str, object]) -> str:
+    lines = ["今日概览", "", "待办："]
+    tasks = _mapping_list(data.get("tasks"))
+    if tasks:
+        for task in tasks:
+            priority = _format_task_priority(str(task.get("priority") or "normal"))
+            title = _preview_text(str(task.get("title") or ""), max_chars=40)
+            lines.append(f"- {priority}｜{title}")
+    else:
+        lines.append("- 暂无")
+
+    lines.extend(["", "今天的提醒："])
+    today_reminders = _mapping_list(data.get("today_reminders"))
+    if today_reminders:
+        for reminder in today_reminders:
+            lines.append(
+                f"- {_format_time_only(str(reminder.get('due_at_utc') or ''))}｜"
+                f"{_preview_text(str(reminder.get('message') or ''), max_chars=40)}"
+            )
+    else:
+        lines.append("- 暂无")
+
+    lines.extend(["", "已过期提醒："])
+    overdue_reminders = _mapping_list(data.get("overdue_reminders"))
+    if overdue_reminders:
+        for reminder in overdue_reminders:
+            lines.append(
+                f"- {_format_time_only(str(reminder.get('due_at_utc') or ''))}｜"
+                f"{_preview_text(str(reminder.get('message') or ''), max_chars=40)}"
+            )
+    else:
+        lines.append("- 暂无")
+
+    lines.extend(["", "最近笔记："])
+    recent_notes = _mapping_list(data.get("recent_notes"))
+    if recent_notes:
+        for note in recent_notes:
+            title = _preview_text(str(note.get("title") or ""), max_chars=40)
+            created_at = _format_today_note_datetime(str(note.get("created_at") or ""))
+            lines.append(f"- {title}｜{created_at}")
+    else:
+        lines.append("- 暂无")
+
+    lines.extend(["", "建议：", _today_suggestion(tasks)])
+    return "\n".join(lines)
+
+
 def _format_tasks(raw_tasks: object) -> str:
     if not isinstance(raw_tasks, list):
         return "当前共有 0 条未完成待办："
@@ -541,6 +593,30 @@ def _format_task_status(raw_value: str) -> str:
         "open": "未完成",
         "completed": "已完成",
     }.get(raw_value, "未完成")
+
+
+def _format_time_only(raw_value: str) -> str:
+    try:
+        current = datetime.fromisoformat(raw_value)
+    except ValueError:
+        return raw_value
+    return f"{current.hour:02d}:{current.minute:02d}"
+
+
+def _format_today_note_datetime(raw_value: str) -> str:
+    try:
+        current = datetime.fromisoformat(raw_value)
+    except ValueError:
+        return raw_value
+    return f"今天 {current.hour:02d}:{current.minute:02d}"
+
+
+def _today_suggestion(tasks: list[Mapping[str, object]]) -> str:
+    if any(str(task.get("priority") or "") == "high" for task in tasks):
+        return "今天优先完成高优先级待办。"
+    if tasks:
+        return "今天可以先完成一条最容易推进的待办。"
+    return "今天暂无待办，可以回顾最近笔记。"
 
 
 def _int_value(value: object) -> int:

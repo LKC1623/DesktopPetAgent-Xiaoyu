@@ -21,6 +21,7 @@ from app.agent.models import (
 from app.agent.registry import ToolRegistry
 from app.agent.state import AgentState, ToolRisk
 from app.agent.tools.status import AgentStatusTool
+from app.agent.tools.today import TodayOverviewTool
 from app.agent.ui_controller import AgentUiController, build_default_agent_ui_controller
 from app.agent.window import AgentWindow
 
@@ -41,6 +42,7 @@ __all__ = [
     "AgentPlannerRouter",
     "AgentPlannerTask",
     "AgentStatusTool",
+    "TodayOverviewTool",
     "ProviderToolCall",
     "ToolCall",
     "ToolRegistry",
