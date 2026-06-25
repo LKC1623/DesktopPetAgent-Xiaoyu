@@ -32,6 +32,14 @@ from app.agent.reminders.tools import (
     ReminderHelpTool,
 )
 from app.agent.state import AgentState
+from app.agent.tasks.store import AgentTaskStore, JsonAgentTaskStore
+from app.agent.tasks.tools import (
+    CompleteTaskTool,
+    CreateTaskTool,
+    ListTasksTool,
+    ReadTaskTool,
+    TaskHelpTool,
+)
 from app.agent.tools.calculator import CalculatorTool
 from app.agent.tools.capabilities import ListCapabilitiesTool
 from app.agent.tools.clock import CurrentTimeTool
@@ -199,10 +207,12 @@ def build_default_agent_ui_controller(
     llm_config: LLMConfig | None = None,
     note_store: AgentNoteStore | None = None,
     reminder_store: AgentReminderStore | None = None,
+    task_store: AgentTaskStore | None = None,
 ) -> AgentUiController:
     registry = ToolRegistry()
     active_note_store = note_store or JsonAgentNoteStore()
     active_reminder_store = reminder_store or JsonAgentReminderStore()
+    active_task_store = task_store or JsonAgentTaskStore()
     planner_config = agent_planner_config or AgentPlannerConfig()
     active_llm_config = llm_config or LLMConfig()
     registry.register(CalculatorTool())
@@ -215,11 +225,17 @@ def build_default_agent_ui_controller(
     registry.register(ListRemindersTool(active_reminder_store))
     registry.register(CancelReminderTool(active_reminder_store))
     registry.register(ReminderHelpTool())
+    registry.register(CreateTaskTool(active_task_store))
+    registry.register(ListTasksTool(active_task_store))
+    registry.register(ReadTaskTool(active_task_store))
+    registry.register(CompleteTaskTool(active_task_store))
+    registry.register(TaskHelpTool())
     registry.register(
         AgentStatusTool(
             registry=registry,
             note_store=active_note_store,
             reminder_store=active_reminder_store,
+            task_store=active_task_store,
             planner_config=planner_config,
             api_key_configured=bool(active_llm_config.deepseek_api_key.strip()),
         )

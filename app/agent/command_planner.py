@@ -61,6 +61,8 @@ class CommandAgentPlanner(AgentPlanner):
             return self._single_read_only_call("list_notes")
         if normalized == "/reminders":
             return self._single_read_only_call("list_reminders")
+        if normalized == "/tasks":
+            return self._single_read_only_call("list_tasks")
         if normalized == "/note":
             subcommand, _, value = tail.strip().partition(" ")
             if subcommand.lower() == "add":
@@ -101,9 +103,85 @@ class CommandAgentPlanner(AgentPlanner):
                 )
         if normalized == "/remind":
             return self._plan_reminder_command(tail)
+        if normalized == "/task":
+            return self._plan_task_command(tail)
         return self._error(
             "agent_command_unknown",
             f"Unknown Agent command: {head}",
+        )
+
+    def _plan_task_command(self, tail: str) -> AgentPlan:
+        subcommand, _, value = tail.strip().partition(" ")
+        normalized = subcommand.lower()
+        if normalized == "help":
+            return self._single_read_only_call("task_help")
+        if normalized == "add":
+            title = value.strip()
+            if not title:
+                return self._error(
+                    "agent_task_title_empty",
+                    "Task title is empty.",
+                )
+            priority = "normal"
+            first_word, _, remainder = title.partition(" ")
+            if first_word.lower() in {"low", "normal", "high"}:
+                priority = first_word.lower()
+                title = remainder.strip()
+            if not title:
+                return self._error(
+                    "agent_task_title_empty",
+                    "Task title is empty.",
+                )
+            return AgentPlan(
+                tool_calls=[
+                    ToolCall(
+                        call_id="command-1",
+                        tool_name="create_task",
+                        arguments={"title": title, "priority": priority},
+                        risk=ToolRisk.LOCAL_SIDE_EFFECT,
+                        user_confirmation_required=True,
+                    )
+                ]
+            )
+        if normalized == "show":
+            task_id = value.strip()
+            if not task_id:
+                return self._error(
+                    "agent_task_not_found",
+                    "Task id is missing.",
+                )
+            return AgentPlan(
+                tool_calls=[
+                    ToolCall(
+                        call_id="command-1",
+                        tool_name="read_task",
+                        arguments={"task_id": task_id},
+                        risk=ToolRisk.READ_ONLY,
+                        user_confirmation_required=False,
+                    )
+                ]
+            )
+        if normalized == "done":
+            task_id = value.strip()
+            if not task_id:
+                return self._error(
+                    "agent_task_not_found",
+                    "Task id is missing.",
+                )
+            return AgentPlan(
+                tool_calls=[
+                    ToolCall(
+                        call_id="command-1",
+                        tool_name="complete_task",
+                        arguments={"task_id": task_id},
+                        risk=ToolRisk.LOCAL_SIDE_EFFECT,
+                        user_confirmation_required=True,
+                    )
+                ]
+            )
+        return self._error(
+            "agent_command_unknown",
+            "Unknown task command.",
         )
 
     def _plan_reminder_command(self, tail: str) -> AgentPlan:

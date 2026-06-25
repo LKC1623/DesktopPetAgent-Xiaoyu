@@ -94,6 +94,17 @@ ERROR_TEXT = {
         "自然语言提醒尚未启用。请使用 `/remind 10m 提醒内容`。"
     ),
     "agent_status_unavailable": "暂时无法生成工作台概览，原有数据未受影响。",
+    "agent_task_title_empty": "待办标题不能为空。",
+    "agent_task_title_too_long": "待办标题过长。",
+    "agent_task_notes_too_long": "待办备注过长。",
+    "agent_task_priority_invalid": "优先级不正确，请使用 low、normal 或 high。",
+    "agent_task_limit_reached": "未完成待办数量已达到上限。",
+    "agent_task_not_found": "没有找到这条待办。",
+    "agent_task_already_completed": "这条待办已经完成。",
+    "agent_task_store_failed": "待办保存失败，原有数据未受影响。",
+    "agent_task_natural_language_disabled": (
+        "自然语言待办功能尚未启用。请使用 `/task add 待办内容`。"
+    ),
 }
 
 
@@ -109,6 +120,11 @@ TOOL_NAMES = {
     "cancel_reminder": "取消本地提醒",
     "reminder_help": "提醒帮助",
     "agent_status": "工作台概览",
+    "create_task": "创建本地待办",
+    "list_tasks": "本地待办列表",
+    "read_task": "读取本地待办",
+    "complete_task": "完成本地待办",
+    "task_help": "待办帮助",
 }
 
 
@@ -124,6 +140,11 @@ TOOL_DESCRIPTIONS = {
     "cancel_reminder": "取消一条本地提醒",
     "reminder_help": "查看提醒命令帮助",
     "agent_status": "查看安全工作台概览",
+    "create_task": "创建一条本地待办",
+    "list_tasks": "列出未完成待办",
+    "read_task": "读取一条本地待办",
+    "complete_task": "完成一条本地待办",
+    "task_help": "查看待办命令帮助",
 }
 
 
@@ -156,6 +177,10 @@ def format_agent_help() -> str:
             "/remind <时长> <内容>",
             "/reminders",
             "/remind cancel <reminder_id>",
+            "/task add <内容>",
+            "/tasks",
+            "/task show <task_id>",
+            "/task done <task_id>",
             "/status",
             "/help",
         ]
@@ -193,6 +218,21 @@ def format_tool_result(result: ToolResult) -> str:
                     "/remind 10m 休息一下",
                     "/reminders",
                     "/remind cancel <reminder_id>",
+                ]
+            )
+        if "task" in result.data:
+            return _format_task(str(result.data.get("operation") or ""), result.data["task"])
+        if "tasks" in result.data:
+            return _format_tasks(result.data["tasks"])
+        if result.data.get("operation") == "task_help":
+            return "\n".join(
+                [
+                    "待办命令：",
+                    "/task add 复习概率论第二章",
+                    "/task add high 完成 Agent Phase 8",
+                    "/tasks",
+                    "/task show <task_id>",
+                    "/task done <task_id>",
                 ]
             )
     return result.safe_summary
@@ -250,6 +290,25 @@ def format_tool_confirmation(call: ToolCall) -> str:
                 "准备取消本地提醒",
                 f"提醒 ID：{str(call.arguments.get('reminder_id') or '')}",
                 "内容预览：待取消提醒",
+            ]
+        )
+    if call.tool_name == "create_task":
+        title = str(call.arguments.get("title") or "").strip()
+        priority = str(call.arguments.get("priority") or "normal")
+        return "\n".join(
+            [
+                "准备创建一条本地待办",
+                f"标题：{_preview_text(title)}",
+                f"优先级：{_format_task_priority(priority)}",
+                "风险：会在本机保存待办",
+            ]
+        )
+    if call.tool_name == "complete_task":
+        return "\n".join(
+            [
+                "准备完成一条待办",
+                f"任务 ID：{str(call.arguments.get('task_id') or '')}",
+                "标题：待完成待办",
             ]
         )
     risk_text = "会在本机创建数据" if call.risk is ToolRisk.LOCAL_SIDE_EFFECT else "需要确认"
@@ -340,6 +399,40 @@ def _format_reminders(raw_reminders: object) -> str:
     return "\n".join(lines)
 
 
+def _format_task(operation: str, raw_task: object) -> str:
+    if not isinstance(raw_task, Mapping):
+        return "待办已创建。"
+    if operation == "complete_task":
+        return "待办已完成。"
+    if operation == "read_task":
+        notes = str(raw_task.get("notes") or "").strip()
+        lines = [
+            f"待办：{str(raw_task.get('title') or '')}",
+            f"优先级：{_format_task_priority(str(raw_task.get('priority') or 'normal'))}",
+            f"状态：{_format_task_status(str(raw_task.get('status') or 'open'))}",
+            f"创建时间：{_format_note_datetime(str(raw_task.get('created_at_utc') or ''))}",
+        ]
+        if notes:
+            lines.append(f"备注：{notes}")
+        return "\n".join(lines)
+    return "待办已创建。"
+
+
+def _format_tasks(raw_tasks: object) -> str:
+    if not isinstance(raw_tasks, list):
+        return "当前共有 0 条未完成待办："
+    lines = [f"当前共有 {len(raw_tasks)} 条未完成待办："]
+    for raw_task in raw_tasks:
+        if not isinstance(raw_task, Mapping):
+            continue
+        task_id = str(raw_task.get("task_id") or "")
+        title = str(raw_task.get("title") or "")
+        priority = _format_task_priority(str(raw_task.get("priority") or "normal"))
+        created_at = _format_note_datetime(str(raw_task.get("created_at_utc") or ""))
+        lines.append(f"- {task_id}｜{priority}｜{title}｜{created_at}")
+    return "\n".join(lines)
+
+
 def _format_agent_status(data: Mapping[str, object]) -> str:
     lines = ["小雨 Agent 状态", "", "当前能力："]
     for capability in _string_list(data.get("capability_groups")):
@@ -353,6 +446,7 @@ def _format_agent_status(data: Mapping[str, object]) -> str:
             "本地数据：",
             f"- 笔记：{_int_value(data.get('note_count'))} 条",
             f"- 待处理提醒：{_int_value(data.get('pending_reminder_count'))} 条",
+            f"- 待办：{_int_value(data.get('open_task_count'))} 条",
             "",
             "最近笔记：",
         ]
@@ -376,6 +470,17 @@ def _format_agent_status(data: Mapping[str, object]) -> str:
     else:
         lines.append("- 暂无")
 
+    lines.extend(["", "最近待办："])
+    recent_tasks = _mapping_list(data.get("recent_tasks"))
+    if recent_tasks:
+        for task in recent_tasks:
+            title = str(task.get("title") or "")
+            priority = _format_task_priority(str(task.get("priority") or "normal"))
+            created_at = _format_note_datetime(str(task.get("created_at_utc") or ""))
+            lines.append(f"- {priority}｜{_preview_text(title, max_chars=40)}｜{created_at}")
+    else:
+        lines.append("- 暂无")
+
     planner = data.get("planner") if isinstance(data.get("planner"), Mapping) else {}
     natural_enabled = bool(planner.get("natural_language_enabled")) if planner else False
     provider = str(planner.get("provider") or "command") if planner else "command"
@@ -393,8 +498,8 @@ def _format_agent_status(data: Mapping[str, object]) -> str:
             f"- API Key：{key_text}",
             "",
             "安全状态：",
-            "- /calc、/time、/tools、/notes、/reminders、/status：完全离线",
-            "- /note add、/remind、/remind cancel：完全离线，但需要“确认一次”",
+            "- /calc、/time、/tools、/notes、/reminders、/tasks、/status：完全离线",
+            "- /note add、/remind、/remind cancel、/task add、/task done：完全离线，但需要“确认一次”",
         ]
     )
     deepseek_features = _string_list(data.get("deepseek_features"))
@@ -415,6 +520,21 @@ def _format_note_datetime(raw_value: str) -> str:
     except ValueError:
         return raw_value
     return f"{current.year}年{current.month}月{current.day}日 {current.hour:02d}:{current.minute:02d}"
+
+
+def _format_task_priority(raw_value: str) -> str:
+    return {
+        "low": "低",
+        "normal": "普通",
+        "high": "高",
+    }.get(raw_value, "普通")
+
+
+def _format_task_status(raw_value: str) -> str:
+    return {
+        "open": "未完成",
+        "completed": "已完成",
+    }.get(raw_value, "未完成")
 
 
 def _int_value(value: object) -> int:

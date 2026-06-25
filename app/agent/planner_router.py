@@ -53,6 +53,11 @@ class AgentPlannerRouter(AgentPlanner):
                 error_code="agent_reminder_natural_language_disabled",
                 safe_summary="Natural-language reminder planning is not enabled.",
             )
+        if _looks_like_task_prompt(prompt):
+            return AgentPlan(
+                error_code="agent_task_natural_language_disabled",
+                safe_summary="Natural-language task planning is not enabled.",
+            )
         if not self._config.natural_language_enabled:
             return AgentPlan(
                 error_code="agent_natural_language_disabled",
@@ -127,5 +132,30 @@ def _looks_like_reminder_prompt(prompt: str) -> bool:
             "提醒我",
             "提醒一下",
             "remind me",
+        )
+    )
+
+
+def _looks_like_task_prompt(prompt: str) -> bool:
+    lowered = prompt.strip().lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "待办",
+            "任务",
+            "todo",
+            "task",
+        )
+    ) and any(
+        marker in lowered
+        for marker in (
+            "添加",
+            "创建",
+            "新增",
+            "完成",
+            "add",
+            "create",
+            "complete",
+            "done",
         )
     )

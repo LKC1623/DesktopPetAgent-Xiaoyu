@@ -76,6 +76,10 @@ def test_help_result_is_chinese(qapp):
         "/remind <时长> <内容>",
         "/reminders",
         "/remind cancel <reminder_id>",
+        "/task add <内容>",
+        "/tasks",
+        "/task show <task_id>",
+        "/task done <task_id>",
         "/status",
         "/help",
     ]

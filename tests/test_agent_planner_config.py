@@ -11,6 +11,8 @@ def test_config_defaults_to_command_only_without_dotenv():
     assert config.model == ""
     assert config.max_tool_calls == 1
     assert config.timeout_seconds == 20.0
+    assert config.task_read_tools_enabled is False
+    assert config.task_create_enabled is False
 
 
 def test_config_loads_from_temporary_env_file(tmp_path):
@@ -23,6 +25,8 @@ def test_config_loads_from_temporary_env_file(tmp_path):
                 "AGENT_PLANNER_MODEL=planner-model",
                 "AGENT_PLANNER_TIMEOUT_SECONDS=7",
                 "AGENT_PLANNER_MAX_TOOL_CALLS=1",
+                "AGENT_PLANNER_TASK_READ_TOOLS_ENABLED=true",
+                "AGENT_PLANNER_TASK_CREATE_ENABLED=true",
             ]
         ),
         encoding="utf-8",
@@ -35,6 +39,8 @@ def test_config_loads_from_temporary_env_file(tmp_path):
     assert config.model == "planner-model"
     assert config.timeout_seconds == 7.0
     assert config.max_tool_calls == 1
+    assert config.task_read_tools_enabled is True
+    assert config.task_create_enabled is True
 
 
 def test_system_environment_overrides_temporary_env_file(tmp_path):

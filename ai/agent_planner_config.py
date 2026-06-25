@@ -49,6 +49,8 @@ class AgentPlannerConfig:
     max_tool_calls: int = DEFAULT_AGENT_PLANNER_MAX_TOOL_CALLS
     note_read_tools_enabled: bool = False
     note_create_enabled: bool = False
+    task_read_tools_enabled: bool = False
+    task_create_enabled: bool = False
 
     @classmethod
     def from_values(
@@ -75,6 +77,12 @@ class AgentPlannerConfig:
             ),
             note_create_enabled=_parse_bool(
                 _value(values, "AGENT_PLANNER_NOTE_CREATE_ENABLED", "false")
+            ),
+            task_read_tools_enabled=_parse_bool(
+                _value(values, "AGENT_PLANNER_TASK_READ_TOOLS_ENABLED", "false")
+            ),
+            task_create_enabled=_parse_bool(
+                _value(values, "AGENT_PLANNER_TASK_CREATE_ENABLED", "false")
             ),
         )
 
