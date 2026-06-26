@@ -1,6 +1,15 @@
 # DesktopPetAgent
 
-DesktopPetAgent 是一个桌面陪伴型智能体项目。当前版本提供 PySide6 桌宠悬浮窗口、帧动画、控制面板、设置、文字聊天，以及可选的 DeepSeek 文本模型接入。
+DesktopPetAgent 是一个桌面陪伴型智能体项目。当前版本提供 PySide6 桌宠悬浮窗口、帧动画、控制面板、设置、文字聊天、Quick Chat，以及带安全边界的本地 Agent Console。
+
+## 面试官快速看
+
+- **桌面交互**：透明置顶桌宠、拖动/点击区分、右键菜单、设置窗口、角色动画和回复气泡。
+- **文字聊天**：默认离线 Fake 模型，可选 DeepSeek 文本模型；聊天历史只保存在本地，真实 `memory/chat_history.json` 不提交。
+- **Quick Chat**：Windows 下 `Ctrl + Alt + Space` 打开轻量快捷聊天，与主聊天共用同一条文字发送链路。
+- **Agent Console**：`Ctrl + Alt + A` 打开本地 Agent 工作台，支持 `/calc`、`/time`、`/tools`、`/help`、`/status`、`/today`、本地笔记、待办和提醒。
+- **安全边界**：读操作完全离线；创建笔记、待办、提醒等本地写入必须“确认一次”；普通聊天和 Quick Chat 不会被误判为 Agent 命令。
+- **工程实践**：使用 pytest 覆盖桌宠 UI、文字聊天、Agent 工具、配置注入、隐私边界、快捷键隔离和语音核心抽象；开发过程中使用 Codex 协作进行需求拆分、TDD、重构和 QA 文档化。
 
 ## 环境要求
 
